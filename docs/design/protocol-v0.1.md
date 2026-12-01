@@ -2,7 +2,7 @@
 
 Loci is a repository-native, agent-agnostic visual verification workstation and knowledge compaction protocol for AI-assisted software development.
 
-It separates what **humans** need during review and comprehension (interactive prototypes, step-by-step algorithm traces, A/B audio/visual comparisons, spatial maps) from what **coding agents** need during implementation (pure, noise-free Markdown contracts and explicit boundaries on rejected or deleted legacy behavior).
+It separates what **humans** need during review and comprehension (interactive prototypes, step-by-step algorithm traces, A/B audio/visual comparisons, spatial maps) from what **coding agents** need during implementation (noise-free Markdown contracts and explicit boundaries on rejected or deleted legacy behavior).
 
 ---
 
@@ -11,7 +11,7 @@ It separates what **humans** need during review and comprehension (interactive p
 1. **Agent-Pure Markdown (Zero Inline UI Code)**
    Markdown files MUST NOT contain JSX/TSX, inline HTML/CSS widgets, or raw multi-line SVG markup. Interactive and visual artifacts live in external files referenced through structured `view` fenced blocks containing only semantic metadata (`id`, `kind`, `component`, `fixture`, `targets`, `summary`).
 2. **De-Branded, Semantic Repository Paths**
-   Git-tracked documentation, decisions, and drafts MUST live in plain, visible directories (`docs/`, `rfcs/`, etc.) so `ripgrep` and bare coding agents discover them naturally without Loci installed. A `.loci/` directory, if created at runtime, MUST appear in `.gitignore` exclusively for local build caches or ephemeral artifacts.
+   Git-tracked documentation, decisions, and drafts MUST live in plain, visible directories (`docs/`, `rfcs/`, etc.) so `ripgrep` and bare coding agents discover them without Loci installed. A `.loci/` directory, if created at runtime, MUST appear in `.gitignore` exclusively for local build caches or ephemeral artifacts.
 3. **Bidirectional Traceability & Anti-Drift**
    Every rendered `view` links directly to both its **view component source** (`component`) and the **business source code** it verifies or explains (`targets`), and exports its live state as a plain-text `[Loci Context Pointer]`. Static verification (`loci check`) detects broken anchors and warns when `targets` change in Git without corresponding updates to the owning Markdown, component, or fixture.
 
@@ -33,7 +33,7 @@ repo/
     └── _views/              # Human UI components & deterministic fixtures (isolated from Markdown)
 ```
 
-In addition, any `_views/` subdirectory (such as `docs/drafts/<topic>/_views/`) is physically excluded from Markdown page routing and agent prose indexing so UI implementation code never pollutes semantic document discovery.
+Any `_views/` subdirectory (such as `docs/drafts/<topic>/_views/`) is excluded from Markdown page routing and agent prose indexing so UI implementation code never pollutes document discovery.
 
 ### 2.2 Role Mapping Configuration
 
@@ -60,7 +60,7 @@ Existing repositories can map their current directories without moving files via
 }
 ```
 
-**Partition Invariant:** When an `l2` directory encloses `l0`, `l1`, or `views` (as default `docs/` encloses `docs/drafts`, `docs/decisions`, and `docs/_views`), traversal of `l2` automatically excludes `l0`, `l1`, `views`, and all `**/_views/**` subtrees. `l0` documents enter the site graph only in local `dev` mode or explicit PR preview builds (`DOCS_PREVIEW=1`); production builds exclude `l0` physically.
+**Partition Invariant:** When an `l2` directory encloses `l0`, `l1`, or `views` (as default `docs/` encloses `docs/drafts`, `docs/decisions`, and `docs/_views`), traversal of `l2` automatically excludes `l0`, `l1`, `views`, and all `**/_views/**` subtrees. `l0` documents enter the site graph only in local `dev` mode or explicit PR preview builds (`DOCS_PREVIEW=1`); production builds exclude `l0`.
 
 ---
 
@@ -88,13 +88,14 @@ summary: "Compares 2.4s–4.4s reverb tail on identical MIDI input, confirming t
 |---|---|---|---|
 | `id` | Yes | `string` | Unique identifier within the Markdown document (`[a-zA-Z0-9_/-]+`). |
 | `kind` | Yes | `string` | Semantic view category (e.g. `interactive`, `algorithm-trace`, `audio-ab`, `prototype`, `diagram`, `canvas`). |
-| `component` | Yes | `string` | Relative path from the owning `.md` file to the external component or visual asset (`.ts`, `.tsx`, `.js`, `.svg`, `.canvas`). Must resolve inside `repoRoot`. |
+| `component` | Yes | `string` | Relative path from the owning `.md` file to the external component or visual asset (`.ts`, `.tsx`, `.js`, `.html`, `.svg`, `.canvas`). Must resolve inside `repoRoot`. |
 | `fixture` | No | `string` | Relative path from the owning `.md` file to deterministic scenario/input data (e.g. `.json`). Must resolve inside `repoRoot`. |
 | `targets` | No | `string[]` | Repo-relative paths (from `repoRoot`) to business source files verified or explained by this view, with optional symbol or line-range anchors. |
-| `summary` | Yes | `string` | Single-sentence semantic conclusion read directly by coding agents and human skimmers. |
+| `summary` | Yes | `string` | Single-sentence semantic conclusion read directly by coding agents and human reviewers. |
 | `layout` | No | `"inline" \| "breakout" \| "scrolly"` | Presentation layout mode (defaults to `"breakout"`). When `"scrolly"`, binds to the immediately following ordered list (optionally preceded by an `###` heading) to drive `updateStep(index)`. |
+| `isolation` | No | `"none" \| "shadow" \| "iframe"` | Blast-radius confinement for the stage (defaults to `"iframe"` for `.html` views and `"none"` otherwise). `"shadow"` traps `<style>` rules inside an open `ShadowRoot`; `"iframe"` runs inside an opaque `sandbox="allow-scripts"` frame over a dedicated `MessageChannel`. |
 
-Additional serializable keys in the YAML mapping are passed through to the mounted component as `ctx.props`.
+Additional JSON-serializable keys in the YAML mapping are passed through to the mounted component as `ctx.props`. Non-`L0` documents MUST NOT reference `component`, `fixture`, or Markdown link paths inside `paths.l0`, and symlinked paths MUST resolve within `repoRoot`.
 
 ### 3.2 `targets` Anchor Grammar
 
@@ -106,7 +107,7 @@ Each entry in `targets` follows `<repo-relative-path>[#<symbol> | :L<start>[-L<e
 
 ### 3.3 Agent Markdown Twins
 
-When exporting `.md` twins (`renderAgentMarkdown`), Loci preserves the ` ```view ` YAML contract block verbatim (with normalized repo-relative paths and zero HTML/UI noise) while stripping presentation-only table comments (`<!-- table: ... -->`) and rewriting relative document links. Raw repository `.md` files and exported Agent `.md` twins therefore carry identical semantic information.
+When exporting `.md` twins (`renderAgentMarkdown`), Loci preserves ` ```view ` YAML contract blocks verbatim (with zero HTML/UI noise), strips presentation-only table comments (`<!-- table: ... -->`), and rewrites relative links to `.md` twin routes or repository URLs. Repository `.md` files and exported Agent `.md` twins therefore carry identical semantic information.
 
 ---
 
@@ -150,7 +151,7 @@ affects:
 
 ## 5. `L0 → L1 → L2` Pre-Merge Settlement
 
-Before merging a feature branch into the default branch, every topic under `docs/drafts/` (`L0`) MUST execute one of three settlements:
+Before merging a feature branch into the default branch, every topic under `docs/drafts/` (`L0`) MUST be settled in one of three ways:
 
 1. **Promote to L2:** Move evergreen documentation into `docs/` and reusable interactive views/fixtures into `docs/_views/`, updating relative `component` / `fixture` paths.
 2. **Compress to L1:** Delete one-off prototype UI code and record the resulting architectural decision, rejected alternatives, and obsolete constraints in `docs/decisions/` (updating `docs/decisions/index.md`).
@@ -176,37 +177,56 @@ state: { "range": [2.4, 4.4], "mode": "A-B-A", "step": 12 }
 ```
 
 - `targets:` is omitted only when the `view` declares zero targets.
-- `state:` is single-line JSON (`JSON.stringify`) representing the live snapshot returned by `controller.getState()` or accumulated via `ctx.setState(...)` (including `step` when inside a `scrolly` stage); omitted when empty (`undefined` or `{}`).
+- `state:` is single-line JSON (`JSON.stringify`) representing the live snapshot returned by `controller.snapshot()` composed with the host-owned scrolly `step` and any captured runtime/sandbox `error`; omitted when empty (`undefined`, `null`, or `{}`). When the working tree has uncommitted edits, `repo:` appends `(dirty)`.
 
-### 6.2 Headless Preview Card Toolbar & Component Protocol
+### 6.2 Cordis View Host, Stage Isolation & Toolbar Protocol
 
-`@loci/core/client` registers the `<loci-view>` custom element with zero CSS opinions:
+`@loci/core/client` provides `ViewsService` (`ctx.views` on `@deepseek-ai/cordis`) and registers the headless `<loci-view>` custom element:
 
-- `<div data-loci-toolbar>` exposes three headless controls:
+- **Acquire-Time `Fiber` Scope:** Each mounted `<loci-view>` runs in its own child Cordis `Fiber` with `ctx.signal` (`AbortSignal`), `ctx.effect`, and `ctx.onDispose`. Resources registered before a mid-mount throw, disconnect race, or HMR reload unwind in reverse order while isolating individual cleanup errors.
+- `<div data-loci-toolbar>` exposes three headless controls outside the stage boundary:
   1. `data-loci-action="open-component"` — opens `component` source.
   2. `data-loci-action="open-target"` — opens each declared `targets` entry at its resolved line.
   3. `data-loci-action="copy-context"` — writes `[Loci Context Pointer]` to the clipboard and dispatches `loci:context-copied`.
 - **Environment-Aware Source URIs:**
-  - In local `dev` mode, source links use `editorUriTemplate` (default `vscode://file/<absPath>:<line>`), jumping directly into the developer's local editor without exposing paths externally.
-  - In static builds (`DOCS_PREVIEW=1` or production), source links resolve to `${repositoryUrl}/blob/${rev}/${relPath}#L${line}` so build-machine filesystem paths never leak into static HTML.
-- `<div data-loci-stage>` is passed as the isolated mount root `mount(stage, ctx)` so component rendering never overwrites `<div data-loci-toolbar>`.
+  - In local `dev` mode, source links use `editorUriTemplate` (default `vscode://file/{absPath}:{line}`), jumping directly into the developer's local editor.
+  - In static builds (`DOCS_PREVIEW=1` or production), source links resolve to `${repositoryUrl}/blob/${defaultBranch}/${relPath}#L${line}` so build-machine filesystem paths never leak into static HTML.
+- `<div data-loci-stage>` hosts the active driver (`svg-inline`, `json-canvas`, `dom-module` with light or `ShadowRoot` isolation, or `iframe-sandbox` using `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer">` + nonce-bound `MessageChannel`) so component rendering or crashes never overwrite `<div data-loci-toolbar>`.
 
 ---
 
 ## 7. Static Verification & Anti-Drift CLI (`loci check`)
 
 ```sh
-loci check [--root <dir>] [--base <git-ref>] [--merge-gate] [--strict-warnings] [--json]
+loci check [--root <dir>] [--base <git-ref>] [--no-drift] [--merge-gate] [--strict-warnings] [--json]
 ```
 
 1. **Integrity Errors (exit code `1`):**
-   - Invalid `view` YAML or missing `id` / `kind` / `component` / `summary`, or duplicate `view.id` in one document.
+   - Invalid `view` YAML or missing `id` / `kind` / `component` / `summary`, invalid `isolation`, duplicate `view.id` in one document, symlink escape outside `repoRoot`, or non-`L0` document referencing `L0` draft paths.
    - Missing `component` or `fixture` file, or malformed JSON in `.json` fixtures.
    - Missing `targets` file, out-of-range `:Lstart-Lend`, or missing `#symbol` identifier in target source.
-   - Broken relative Markdown links or broken JSON Canvas `file` nodes.
+   - Broken relative Markdown links, broken JSON Canvas `file` nodes, or standing documents exceeding configured `budgets`.
    - Duplicate `owns` fact claims across `L1`/`L2` documents.
    - Malformed frontmatter/sections in `docs/decisions/*.md` or `active` decisions unlinked in `docs/decisions/index.md`.
    - Remaining `L0` files in `docs/drafts/` when `--merge-gate` is enabled.
-2. **Drift & Boundary Warnings (exit code `0`, or `1` with `--strict-warnings`):**
-   - `target-drift`: `git diff <base>` (plus staged/unstaged working-tree changes against `<base>`) modifies a `targets` file (and overlaps `:Lstart-Lend` when a line range is given), while none of `{ docPath, componentPath, fixturePath }` changed in the same diff.
-   - `decision-impact`: `git diff <base>` modifies or re-creates a path covered by an `active` decision's `affects` list while that decision file itself is unchanged.
+2. **Drift & Boundary Warnings (exit code `0`, or `1` with `--strict-warnings`; skipped with `--no-drift`):**
+   - `target-drift`: `git diff` from `merge-base(<base>, HEAD)` to the working tree modifies a `targets` file (and overlaps `:Lstart-Lend` when a line range is given), while none of `{ docPath, componentPath, fixturePath }` changed in the same diff.
+   - `decision-impact`: `git diff` modifies or re-creates a path covered by an `active` decision's `affects` list while that decision file itself is unchanged.
+
+```view
+id: anti-drift-trace
+kind: algorithm-trace
+component: ../_views/AntiDriftTrace.ts
+fixture: ../_views/fixtures/drift-trace.json
+targets:
+  - packages/core/src/check.ts#checkWorkspace
+  - packages/core/src/protocol.ts#findSymbolLine
+layout: scrolly
+isolation: shadow
+summary: "Four-scenario interactive trace of merge-base hunk matching, companion co-updates, and L1 decision-impact detection."
+```
+
+1. **Resolve branch `merge-base` first** so upstream commits on `main` never trigger false-positive drift warnings on an untouched feature branch.
+2. **Intersect diff hunks with `:Lstart-Lend` or `#symbol` targets** and emit `target-drift` when no companion Markdown, component, or fixture changed.
+3. **Clear drift automatically** whenever the owning doc, component, or deterministic fixture updates in the same change set.
+4. **Flag recreated or modified legacy paths** covered by an active L1 decision's `affects` prefix via `decision-impact`.

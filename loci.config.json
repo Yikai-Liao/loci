@@ -1,0 +1,18 @@
+{
+  "site": {
+    "title": "Loci",
+    "description": "Repo-native, agent-agnostic visual verification workstation and knowledge compaction engine",
+    "repositoryUrl": "https://github.com/Yikai-Liao/loci",
+    "defaultBranch": "main"
+  },
+  "budgets": {
+    "AGENTS.md": {
+      "maxLines": 80,
+      "maxWords": 550
+    },
+    "docs/decisions/index.md": {
+      "maxLines": 80,
+      "maxWords": 550
+    }
+  }
+}

@@ -1,0 +1,86 @@
+---
+import type { BacklinkRef, DocEntry, RepoDocGraph } from "@loci/core";
+import "../styles/workstation.css";
+
+interface Props {
+  doc: DocEntry;
+  html: string;
+  graph: RepoDocGraph;
+  backlinks: BacklinkRef[];
+}
+
+const { doc, html, graph, backlinks } = Astro.props;
+const sections = [
+  ...graph.nav.drafts,
+  ...graph.nav.reader,
+  ...graph.nav.builder,
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{doc.title} — {graph.site.title}</title>
+    <meta name="description" content={doc.description} />
+    <link rel="alternate" type="text/markdown" href={`${doc.route}.md`} />
+  </head>
+  <body class="loci-shell">
+    <div class="loci-frame">
+      <aside class="loci-nav">
+        <a class="loci-brand" href={graph.base}>{graph.site.title}</a>
+        {sections.map((sec) => (
+          <div class="loci-nav-group">
+            <h2 class="loci-nav-heading">{sec.section}</h2>
+            <ul class="loci-nav-list">
+              {sec.items.map((item) => (
+                <li>
+                  <a
+                    class="loci-nav-link"
+                    href={item.route}
+                    data-active={item.slug === doc.slug ? "true" : "false"}
+                  >
+                    {item.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        <div class="loci-nav-group">
+          <h2 class="loci-nav-heading">Agent Endpoints</h2>
+          <ul class="loci-nav-list">
+            <li><a class="loci-nav-link" href={`${graph.base}llms.txt`}>/llms.txt</a></li>
+            <li><a class="loci-nav-link" href={`${doc.route}.md`}>Raw .md Twin</a></li>
+          </ul>
+        </div>
+      </aside>
+      <main class="loci-main">
+        <div class="loci-doc-meta">
+          <span>{doc.tier.toUpperCase()} · {doc.sourcePath}</span>
+          <a class="loci-twin-link" href={`${doc.route}.md`}>View Agent .md →</a>
+        </div>
+        <article class="doc-prose" set:html={html} />
+        {backlinks.length > 0 && (
+          <section class="loci-backlinks">
+            <strong>Referenced by</strong>
+            <ul>
+              {backlinks.map((ref) => (
+                <li>
+                  <a href={ref.route}>{ref.title}</a> — {ref.section}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+    </div>
+    <script>
+      import { defineViews } from "@loci/core/client";
+      import { fixtureRegistry, viewRegistry } from "virtual:loci";
+
+      defineViews(viewRegistry, { fixtures: fixtureRegistry });
+    </script>
+  </body>
+</html>

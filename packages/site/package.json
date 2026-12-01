@@ -1,0 +1,15 @@
+{
+  "name": "@loci/site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@loci/core": "workspace:*",
+    "astro": "^6.4.8"
+  }
+}

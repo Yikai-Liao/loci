@@ -1,588 +1,832 @@
 /**
- * Single authority for repository-to-knowledge-graph compilation.
- *
- * Decisions hidden here:
- * - Traverses configured repo directories and standalone files without copying them.
- * - Enforces the L0 Playground invariant: playground files enter the graph ONLY when `isDev` is true.
- * - Derives slugs, routes, fallback titles (H1 -> filename), and automatic navigation from
- *   filesystem structure + per-file frontmatter (zero central sidebar config).
- * - Aggregates decentralized `owns: [...]` claims and detects duplicate-owner collisions.
+ * Shared workspace scanner, link validator, and repository knowledge graph compiler (`RepoDocGraph`)
+ * used by both `loci check` and the Astro site integration.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import matter from "gray-matter";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, posix, relative, resolve } from "node:path";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { visit } from "unist-util-visit";
+import {
+  classifyDocTier,
+  formatSourceHref,
+  isL0Path,
+  isRealpathInsideRepo,
+  isViewsPath,
+  joinRoute,
+  loadLociConfig,
+  resolveRepoRef,
+  toPosix,
+} from "./config.ts";
+import {
+  countFrontmatterLines,
+  frontmatterIssue,
+  parseDecisionMarkdown,
+  parseDocumentMarkdown,
+  parseDocViews,
+  verifyViewTargetsAndAssets,
+} from "./protocol.ts";
 import type {
-  Audience,
   BacklinkRef,
   CanvasDocument,
-  CanvasEdge,
-  CanvasNode,
+  DecisionRecord,
   DiagnosticIssue,
   DocEntry,
-  DocKitConfig,
+  LociConfig,
   MemoryTier,
   NavSection,
   OwnershipRecord,
   RepoDocGraph,
-  RoadmapItem,
+  ResolvedLociConfig,
   RoadmapTrack,
+  ViewContract,
 } from "./types.ts";
 
-function toPosix(p: string): string {
-  return p.split(sep).join("/");
+interface SourceRange {
+  start: number;
+  end: number;
 }
 
-export function normalizeBase(base = "/"): string {
-  let out = base.trim();
-  if (!out.startsWith("/")) out = `/${out}`;
-  if (!out.endsWith("/")) out = `${out}/`;
-  return out;
-}
-
-export function joinRoute(base: string, slug: string): string {
-  const b = normalizeBase(base);
-  const clean = slug.replace(/^\/+|\/+$/g, "");
-  return clean ? `${b}${clean}` : b;
-}
-
-function collectMarkdownFiles(absPath: string, out: string[] = []): string[] {
-  if (!existsSync(absPath)) return out;
-  const stat = statSync(absPath);
-  if (stat.isFile()) {
-    if (absPath.endsWith(".md")) out.push(absPath);
-    return out;
-  }
-  for (const entry of readdirSync(absPath)) {
-    if (
-      entry === "node_modules" ||
-      entry === "target" ||
-      entry === "dist" ||
-      entry === ".git" ||
-      entry === ".vitepress" ||
-      entry === ".astro"
-    ) {
-      continue;
-    }
-    const full = join(absPath, entry);
-    const st = statSync(full);
-    if (st.isDirectory()) {
-      collectMarkdownFiles(full, out);
-    } else if (entry.endsWith(".md")) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
-function extractH1(body: string): string | null {
-  const match = body.match(/^\s*#\s+(.+?)\s*$/m);
-  return match ? match[1].replace(/`([^`]+)`/g, "$1").trim() : null;
-}
-
-function extractDescription(body: string): string {
-  const lines = body
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(
-      (l) =>
-        l.length > 0 &&
-        !l.startsWith("#") &&
-        !l.startsWith("```") &&
-        !l.startsWith(">") &&
-        !l.startsWith("|") &&
-        !l.startsWith("<") &&
-        !l.startsWith("<!--"),
-    );
-  const first = lines[0] ?? "";
-  return first
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/\$([^$]+)\$/g, (_m, expr: string) =>
-      expr
-        .replace(/\\sqrt\{([^}]+)\}/g, "√$1")
-        .replace(/\\log\b/g, "log")
-        .replace(/\\cdot\b/g, "·")
-        .replace(/\\text\{([^}]+)\}/g, "$1")
-        .replace(/\\([a-zA-Z]+)/g, "$1")
-        .replace(/[{}]/g, ""),
-    )
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/\*([^*]+)\*/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .slice(0, 180);
-}
-
-function humanizeFileName(filePath: string): string {
-  const name = basename(filePath, ".md");
-  if (name.toLowerCase() === "index" || name.toLowerCase() === "readme") {
-    const parent = basename(resolve(filePath, ".."));
-    return parent.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  }
-  return name.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function deriveSlug(
-  sourceRelPath: string,
-  rulePath: string,
-  routePrefix: string | undefined,
-  isSingleFile: boolean,
-): string {
-  const prefix = (routePrefix ?? "").replace(/^\/+|\/+$/g, "");
-  let sub: string;
-  if (isSingleFile) {
-    sub = basename(sourceRelPath, ".md").toLowerCase();
-  } else {
-    const cleanRule = rulePath.replace(/^\/+|\/+$/g, "");
-    const stripped = sourceRelPath.startsWith(`${cleanRule}/`)
-      ? sourceRelPath.slice(cleanRule.length + 1)
-      : sourceRelPath;
-    sub = stripped
-      .replace(/(^|\/)(index|README)\.md$/i, "")
-      .replace(/\.md$/i, "")
-      .replace(/^\/+|\/+$/g, "");
-  }
-  const parts = [prefix, sub].filter(Boolean);
-  return parts.join("/") || "index";
-}
-
-function parseOwns(raw: unknown): string[] {
-  if (Array.isArray(raw)) {
-    return raw.map((v) => String(v).trim()).filter(Boolean);
-  }
-  if (typeof raw === "string" && raw.trim()) {
-    return [raw.trim()];
-  }
-  return [];
-}
-
-function parseOrder(fm: Record<string, unknown>, title: string, slug: string): number {
-  if (typeof fm.order === "number" && Number.isFinite(fm.order)) return fm.order;
-  if (typeof fm.sidebar_position === "number" && Number.isFinite(fm.sidebar_position)) {
-    return fm.sidebar_position;
-  }
-  // Index / overview pages naturally sort first within a section.
-  if (slug.endsWith("/index") || !slug.includes("/")) return 0;
-  // Support existing numeric prefixes in headings like "# 4. The block partition" without requiring numbered filenames.
-  const headingNum = title.match(/^(\d+)\.\s+/);
-  if (headingNum) return Number(headingNum[1]) * 10;
-  return 1000;
-}
-
-function buildNavSections(docs: DocEntry[], audience: Audience, tierFilter?: MemoryTier): NavSection[] {
-  const grouped = new Map<string, NavSection>();
-  for (const doc of docs) {
-    if (tierFilter) {
-      if (doc.tier !== tierFilter) continue;
-    } else {
-      if (doc.tier === "playground") continue;
-      if (doc.audience !== audience) continue;
-    }
-    const key = `${doc.sectionOrder}:${doc.section}`;
-    let sec = grouped.get(key);
-    if (!sec) {
-      sec = {
-        section: doc.section,
-        audience: doc.audience,
-        tier: doc.tier,
-        order: doc.sectionOrder,
-        items: [],
-      };
-      grouped.set(key, sec);
-    }
-    sec.items.push({
-      title: doc.title,
-      slug: doc.slug,
-      route: doc.route,
-      tier: doc.tier,
-      order: doc.order,
-    });
-  }
-  const sections = [...grouped.values()].sort(
-    (a, b) => a.order - b.order || a.section.localeCompare(b.section),
-  );
-  for (const sec of sections) {
-    sec.items.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
-  }
-  return sections;
-}
-
-export function buildRepositoryGraph(config: DocKitConfig, isDev: boolean): RepoDocGraph {
-  const repoRoot = resolve(config.repoRoot);
-  const base = normalizeBase(config.site.base ?? "/");
-  const docs: DocEntry[] = [];
-  const seenSource = new Set<string>();
-  const seenSlug = new Set<string>();
-
-  const addFile = (
-    absFile: string,
-    opts: {
-      rulePath: string;
-      routePrefix?: string;
-      isSingleFile: boolean;
-      section: string;
-      sectionOrder: number;
-      tier: MemoryTier;
-      audience: Audience;
+const destinationRanges = new WeakMap<object, SourceRange>();
+const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(function () {
+  // Record micromark's exact destination span (including optional angle brackets) so
+  // renderAgentMarkdown can rewrite URLs in-place without re-serializing surrounding Markdown.
+  const extensions = this.data("fromMarkdownExtensions") ?? [];
+  extensions.push({
+    exit: {
+      resourceDestination(token) {
+        const node = this.stack.at(-1);
+        if (node?.type === "link") {
+          destinationRanges.set(node, { start: token.start.offset, end: token.end.offset });
+        }
+      },
+      definitionDestination(token) {
+        const node = this.stack.at(-1);
+        if (node?.type === "definition") {
+          destinationRanges.set(node, { start: token.start.offset, end: token.end.offset });
+        }
+      },
     },
-  ) => {
-    const sourcePath = toPosix(relative(repoRoot, absFile));
-    if (seenSource.has(sourcePath)) return;
-    seenSource.add(sourcePath);
+  });
+  this.data("fromMarkdownExtensions", extensions);
+});
 
-    const rawMarkdown = readFileSync(absFile, "utf8");
-    const parsed = matter(rawMarkdown);
-    const fm = (parsed.data ?? {}) as Record<string, unknown>;
-    const bodyMarkdown = parsed.content;
+/** Parsed remark/GFM/math Markdown AST root type. */
+export type MarkdownRoot = ReturnType<typeof markdown.parse>;
 
-    // Allow per-file frontmatter overrides for lifecycle/audience without touching central config.
-    const tier = (typeof fm.tier === "string" ? fm.tier : opts.tier) as MemoryTier;
-    const audience = (typeof fm.audience === "string" ? fm.audience : opts.audience) as Audience;
-    const section = typeof fm.section === "string" ? fm.section : opts.section;
-    const title =
-      (typeof fm.title === "string" && fm.title.trim()) ||
-      extractH1(bodyMarkdown) ||
-      humanizeFileName(absFile);
-    const description =
-      (typeof fm.description === "string" && fm.description.trim()) ||
-      extractDescription(bodyMarkdown);
+/** Parses a Markdown body into a remark/GFM/math AST while recording link destination spans. */
+export function parseMarkdown(body: string): MarkdownRoot {
+  return markdown.parse(body);
+}
 
-    const slug =
-      typeof fm.slug === "string" && fm.slug.trim()
-        ? fm.slug.replace(/^\/+|\/+$/g, "")
-        : deriveSlug(sourcePath, opts.rulePath, opts.routePrefix, opts.isSingleFile);
+type MarkdownNode = MarkdownRoot | MarkdownRoot["children"][number];
+type LinkDestination = Extract<MarkdownNode, { type: "link" | "definition" }>;
+type RepoLinkTarget =
+  | { kind: "doc"; doc: DocEntry; href: string; twinHref: string }
+  | { kind: "file"; href?: string; twinHref?: string }
+  | { kind: "missing"; detail: string };
 
-    if (seenSlug.has(slug)) {
-      throw new Error(
-        `[@loci/core] Duplicate route slug "${slug}" generated from "${sourcePath}".`,
-      );
+/**
+ * Stats `path`, returning `undefined` when missing or traversing through a regular file (`ENOTDIR`/`ELOOP`).
+ *
+ * @throws {Error} On unexpected filesystem errors such as `EACCES`.
+ */
+export function statPath(path: string) {
+  try {
+    return statSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== "ENOTDIR" && code !== "ELOOP") throw error;
+  }
+}
+
+/**
+ * Resolves a view asset path to an absolute regular file within `repoRoot` if allowed by `tier`.
+ *
+ * Rejects symlink escapes and `L0` draft assets referenced from non-`L0` documents.
+ */
+export function viewAssetFile(repoRoot: string, path: string, tier: MemoryTier, l0Dir: string): string | undefined {
+  const absolute = resolve(repoRoot, path);
+  if (isRealpathInsideRepo(absolute, repoRoot) && statPath(absolute)?.isFile()
+    && (tier === "l0" || !isL0Path(path, l0Dir, repoRoot))) return absolute;
+}
+
+type RelativeLink =
+  | { kind: "existing"; path: string; suffix: string; isDirectory: boolean }
+  | { kind: "missing"; detail: string };
+
+function resolveRepoRelativeLink(
+  href: string,
+  sourcePath: string,
+  tier: MemoryTier,
+  { repoRoot, paths }: Pick<ResolvedLociConfig, "repoRoot" | "paths">,
+): RelativeLink | undefined {
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(href)) return;
+  const path = href.split(/[?#]/, 1)[0];
+  if (!path) return;
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return { kind: "missing", detail: `Relative link "${href}" has invalid URL encoding.` };
+  }
+  if (decoded.includes("\0")) {
+    return { kind: "missing", detail: `Relative link "${href}" has an invalid path.` };
+  }
+
+  const targetPath = resolve(repoRoot, dirname(sourcePath), toPosix(decoded));
+  const rel = toPosix(relative(repoRoot, targetPath));
+  if (!isInsideRepo(targetPath, repoRoot)) {
+    return { kind: "missing", detail: `Relative link "${href}" leads outside the repository.` };
+  }
+  const target = statPath(targetPath);
+  if (target && !isRealpathInsideRepo(targetPath, repoRoot)) {
+    return { kind: "missing", detail: `Relative link "${href}" resolves through a symlink that escapes the repository root.` };
+  }
+  if (tier !== "l0" && isL0Path(rel, paths.l0, repoRoot)) {
+    return { kind: "missing", detail: `Non-L0 document "${sourcePath}" cannot link to L0 draft path "${rel}".` };
+  }
+  if (!target) {
+    return { kind: "missing", detail: `Broken relative link "${href}" (resolved to "${rel}").` };
+  }
+  return { kind: "existing", path: rel, suffix: href.slice(path.length), isDirectory: target.isDirectory() };
+}
+
+function scanDocumentLinks(
+  tree: MarkdownRoot,
+  sourcePath: string,
+  tier: MemoryTier,
+  config: Pick<ResolvedLociConfig, "repoRoot" | "paths">,
+  lineOffset: number,
+) {
+  const destinations = new Map<string, RelativeLink | undefined>();
+  const issues: DiagnosticIssue[] = [];
+  visit(tree, (node) => {
+    if (node.type !== "link" && node.type !== "definition") return;
+    const { url } = node;
+    if (!destinations.has(url)) {
+      destinations.set(url, resolveRepoRelativeLink(url, sourcePath, tier, config));
     }
-    seenSlug.add(slug);
-
-    const order = parseOrder(fm, title, slug);
-    const owns = parseOwns(fm.owns);
-    const mtimeMs = statSync(absFile).mtimeMs;
-
-    // Co-located Memory Palace cover SVG discovery:
-    // 1. Explicit frontmatter `cover: ./my-cover.svg` (relative to the `.md` file)
-    // 2. Sibling `<stem>.cover.svg` (or `cover.svg` for `index.md`) right next to the `.md` file
-    let coverSvg: string | undefined;
-    let coverPath: string | undefined;
-    const absDir = dirname(absFile);
-    const stem = basename(absFile, ".md");
-    const candidates: string[] = [];
-    if (typeof fm.cover === "string" && fm.cover.trim()) {
-      candidates.push(resolve(absDir, fm.cover.trim()));
+    const target = destinations.get(url);
+    if (target?.kind === "missing") {
+      const line = node.position?.start.line;
+      issues.push({
+        severity: "error", kind: "dead-link", sourcePath,
+        line: line === undefined ? undefined : line + lineOffset, detail: target.detail,
+      });
     }
-    candidates.push(join(absDir, `${stem}.cover.svg`));
-    if (stem.toLowerCase() === "index") {
-      candidates.push(join(absDir, "cover.svg"));
+  });
+  return { destinations, issues };
+}
+
+function linkTarget(
+  target: RelativeLink,
+  graph: Pick<RepoDocGraph, "site" | "bySourcePath">,
+): RepoLinkTarget {
+  if (target.kind === "missing") return target;
+  const { path, suffix, isDirectory } = target;
+  const doc = graph.bySourcePath[path];
+  if (doc) return { kind: "doc", doc, href: `${doc.route}${suffix}`, twinHref: `${doc.route}.md${suffix}` };
+
+  const { repositoryUrl, defaultBranch } = graph.site;
+  if (!repositoryUrl) return { kind: "file" };
+  const kind = isDirectory ? "tree" : "blob";
+  const repoPath = path.split("/").map(encodeURIComponent).join("/");
+  const rewritten = `${repositoryUrl.replace(/\/+$/, "")}/${kind}/${defaultBranch}${repoPath ? `/${repoPath}` : ""}${suffix}`;
+  return { kind: "file", href: rewritten, twinHref: rewritten };
+}
+
+function usedLinkDestinations(tree: MarkdownRoot) {
+  const definitions = new Map<string, LinkDestination>();
+  visit(tree, "definition", (node) => {
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
+  });
+
+  const links: Array<{
+    node: Extract<MarkdownNode, { type: "link" | "linkReference" }>;
+    destination: LinkDestination;
+  }> = [];
+  visit(tree, (node) => {
+    if (node.type !== "link" && node.type !== "linkReference") return;
+    const destination = node.type === "link" ? node : definitions.get(node.identifier);
+    if (destination) links.push({ node, destination });
+  });
+  return links;
+}
+
+/**
+ * Matches AST `link` and `linkReference` nodes against pre-validated relative destinations and resolves
+ * target doc routes or repository blob/tree URLs for graph edges, HTML rendering, and `.md` twins.
+ */
+export function scanRepoLinks(
+  tree: MarkdownRoot,
+  destinations: ReadonlyMap<string, RelativeLink | undefined>,
+  graph: Pick<RepoDocGraph, "site" | "bySourcePath">,
+) {
+  return usedLinkDestinations(tree).flatMap(({ node, destination }) => {
+    const target = destinations.get(destination.url);
+    return target ? [{ node, destination, range: destinationRanges.get(destination), target: linkTarget(target, graph) }] : [];
+  });
+}
+
+function isInsideRepo(path: string, repoRoot: string): boolean {
+  const rel = toPosix(relative(repoRoot, resolve(repoRoot, path)));
+  return rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
+}
+
+const skippedDirectories = new Set([".git", ".astro", ".loci", "node_modules", "target", "dist"]);
+
+function collectFiles(
+  absPath: string,
+  extension: string,
+  accept: (absPath: string) => boolean,
+): string[] {
+  if (!accept(absPath)) return [];
+  const stat = statPath(absPath);
+  if (stat?.isFile()) return absPath.endsWith(extension) ? [absPath] : [];
+  if (!stat?.isDirectory()) return [];
+
+  const files: string[] = [];
+  for (const entry of readdirSync(absPath, { withFileTypes: true })) {
+    const path = resolve(absPath, entry.name);
+    if (entry.isDirectory() && !skippedDirectories.has(entry.name)) {
+      files.push(...collectFiles(path, extension, accept));
+    } else if ((entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(extension)
+      && accept(path) && statPath(path)?.isFile()) {
+      files.push(path);
     }
-    for (const cand of candidates) {
-      if (cand.endsWith(".svg") && existsSync(cand) && statSync(cand).isFile()) {
-        coverSvg = readFileSync(cand, "utf8").trim();
-        coverPath = toPosix(relative(repoRoot, cand));
-        break;
+  }
+  return files.sort();
+}
+
+function humanize(name: string): string {
+  return name.replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function markdownText(node: MarkdownNode): string {
+  if (node.type === "inlineMath") {
+    return node.value
+      .replace(/\\sqrt\{([^}]+)\}/g, "√$1")
+      .replace(/\\cdot\b/g, "·")
+      .replace(/\\([a-zA-Z]+)/g, "$1")
+      .replace(/[{}]/g, "");
+  }
+  if (node.type === "text" || node.type === "inlineCode") return node.value;
+  if (node.type === "image" || node.type === "imageReference") return node.alt ?? "";
+  return "children" in node ? node.children.map(markdownText).join("") : "";
+}
+
+type DocPlacement = Pick<DocEntry, "slug" | "tier" | "section" | "sectionOrder" | "audience">;
+
+const decisionsPlacement = { tier: "l1", section: "Decisions", sectionOrder: 40, audience: "builder" } as const;
+const harnessPlacement = { tier: "harness", section: "Harness", sectionOrder: 50, audience: "builder" } as const;
+const draftsPlacement = { tier: "l0", section: "Drafts", sectionOrder: 0, audience: "builder" } as const;
+
+interface ScannedDocument {
+  sourcePath: string;
+  tier: MemoryTier;
+  rawMarkdown: string;
+  bodyMarkdown: string;
+  frontmatter: Record<string, unknown>;
+  lineOffset: number;
+  tree: MarkdownRoot;
+  owns: string[];
+  views: ViewContract[];
+  links: ReturnType<typeof scanDocumentLinks>;
+  issues: DiagnosticIssue[];
+}
+
+function collectDocumentPaths(config: ResolvedLociConfig, includeDrafts: boolean): Map<string, MemoryTier> {
+  const { repoRoot, paths, sources } = config;
+  const sourcePaths = new Map<string, MemoryTier>();
+  const rel = (path: string) => toPosix(relative(repoRoot, path));
+  const accept = (path: string) => isInsideRepo(path, repoRoot) && isRealpathInsideRepo(path, repoRoot)
+    && !isViewsPath(rel(path), config) && (includeDrafts || !isL0Path(rel(path), paths.l0, repoRoot));
+  const roots = [paths.l1, ...paths.l2, ...paths.harness, ...(includeDrafts ? [paths.l0] : [])];
+  for (const root of roots) {
+    for (const file of collectFiles(resolve(repoRoot, root), ".md", accept)) {
+      const sourcePath = rel(file);
+      const tier = classifyDocTier(sourcePath, config);
+      if (tier !== "excluded") sourcePaths.set(sourcePath, tier);
+    }
+  }
+  for (const rule of sources ?? []) {
+    const excluded = new Set(rule.exclude?.map((path) => rel(resolve(repoRoot, path))));
+    for (const file of collectFiles(resolve(repoRoot, rule.path), ".md", (path) => accept(path) && !excluded.has(rel(path)))) {
+      const sourcePath = rel(file);
+      if (!sourcePaths.has(sourcePath)) sourcePaths.set(sourcePath, rule.tier);
+    }
+  }
+  return new Map([...sourcePaths].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * Performs a single-pass workspace scan collecting parsed docs, `L1` decisions, duplicate `owns` claims,
+ * unindexed active decisions, `.canvas` records, and all integrity diagnostics.
+ */
+export function scanWorkspace(config: ResolvedLociConfig, includeDrafts = true) {
+  const { repoRoot, paths, viewFenceNames } = config;
+  const indexPath = posix.join(paths.l1, "index.md");
+  const documents = new Map<string, ScannedDocument>();
+  const decisions: DecisionRecord[] = [];
+  const owners = new Map<string, string>();
+  let checkedDecisions = 0;
+
+  for (const [sourcePath, tier] of collectDocumentPaths(config, includeDrafts)) {
+    const isDecision = tier === "l1" && sourcePath !== indexPath && classifyDocTier(sourcePath, config) === "l1";
+    if (isDecision) checkedDecisions++;
+    const rawMarkdown = readFileSync(resolve(repoRoot, sourcePath), "utf8");
+    const issues: DiagnosticIssue[] = [];
+    let markdown: ReturnType<typeof parseDocumentMarkdown>;
+    try {
+      markdown = parseDocumentMarkdown(rawMarkdown);
+    } catch (error) {
+      issues.push(frontmatterIssue(sourcePath, error, isDecision));
+      const lineOffset = countFrontmatterLines(rawMarkdown);
+      markdown = { frontmatter: {}, bodyMarkdown: rawMarkdown.split(/\r?\n/).slice(lineOffset).join("\n"), lineOffset };
+    }
+
+    const { frontmatter, bodyMarkdown, lineOffset } = markdown;
+    const tree = parseMarkdown(bodyMarkdown);
+    if (isDecision && issues.length === 0) {
+      const parsed = parseDecisionMarkdown(sourcePath, markdown, tree);
+      if (parsed.record) decisions.push(parsed.record);
+      issues.push(...parsed.issues);
+    }
+
+    const claims = Array.isArray(frontmatter.owns) ? frontmatter.owns : [frontmatter.owns];
+    const owns = [...new Set(claims.flatMap((claim) => typeof claim === "string" && claim.trim() ? [claim.trim()] : []))];
+    if (tier !== "l0") {
+      for (const fact of owns) {
+        const owner = owners.get(fact);
+        if (owner === undefined) owners.set(fact, sourcePath);
+        else issues.push({ severity: "error", kind: "duplicate-owner", sourcePath,
+          detail: `Fact "${fact}" is claimed by both "${owner}" and "${sourcePath}".` });
       }
     }
 
-    docs.push({
-      sourcePath,
-      slug,
-      route: joinRoute(base, slug),
-      title,
-      description,
-      tier,
-      audience,
-      section,
-      sectionOrder: opts.sectionOrder,
-      order,
-      owns,
-      coverSvg,
-      coverPath,
-      frontmatter: fm,
-      rawMarkdown,
-      bodyMarkdown,
-      mtimeMs,
-    });
-  };
+    const parsed = parseDocViews({ bodyMarkdown, docPath: sourcePath, repoRoot, viewFenceNames, lineOffset }, tree);
+    issues.push(...parsed.issues);
+    for (const view of parsed.views) {
+      issues.push(...verifyViewTargetsAndAssets(view, repoRoot, { docTier: tier, l0Dir: paths.l0 }));
+    }
+    const links = scanDocumentLinks(tree, sourcePath, tier, config, lineOffset);
+    issues.push(...links.issues);
+    documents.set(sourcePath, { sourcePath, tier, rawMarkdown, ...markdown, tree, owns, views: parsed.views, links, issues });
+  }
 
-  // 1. Ingest committed L1 & L2 sources
-  for (const [idx, rule] of config.sources.entries()) {
-    const absTarget = resolve(repoRoot, rule.path);
-    if (!existsSync(absTarget)) continue;
-    const isSingleFile = statSync(absTarget).isFile();
-    const excludeSet = new Set((rule.exclude ?? []).map((p) => toPosix(p)));
-    const files = collectMarkdownFiles(absTarget).sort();
-    for (const file of files) {
-      const rel = toPosix(relative(repoRoot, file));
-      if (excludeSet.has(rel)) continue;
-      addFile(file, {
-        rulePath: toPosix(rule.path),
-        routePrefix: rule.routePrefix,
-        isSingleFile,
-        section: rule.section,
-        sectionOrder: rule.sectionOrder ?? (idx + 1) * 10,
-        tier: rule.tier,
-        audience: rule.audience,
+  const indexedDecisions = new Set<string>();
+  const index = documents.get(indexPath);
+  if (index) {
+    for (const { destination } of usedLinkDestinations(index.tree)) {
+      const target = index.links.destinations.get(destination.url);
+      if (target?.kind === "existing") indexedDecisions.add(target.path);
+    }
+  }
+  for (const decision of decisions) {
+    if (decision.status === "active" && !indexedDecisions.has(decision.sourcePath)) {
+      documents.get(decision.sourcePath)!.issues.push({
+        severity: "error", kind: "invalid-decision", sourcePath: decision.sourcePath,
+        detail: `Active decision "${decision.sourcePath}" is not linked in "${indexPath}".`,
       });
     }
   }
 
-  // 2. Single authority gate for L0 Session Playground: strictly DEV-ONLY.
-  if (isDev && config.playground) {
-    const absPg = resolve(repoRoot, config.playground.dir);
-    if (existsSync(absPg)) {
-      const files = collectMarkdownFiles(absPg).sort();
-      for (const file of files) {
-        addFile(file, {
-          rulePath: toPosix(config.playground.dir),
-          routePrefix: config.playground.routePrefix ?? "_playground",
-          isSingleFile: false,
-          section: "Session Playground",
-          sectionOrder: 0,
-          tier: "playground",
-          audience: "builder",
-        });
-      }
-    }
-  }
+  const canvases = scanCanvases(config, includeDrafts);
+  const issues = [
+    ...[...documents.values()].flatMap((doc) => doc.issues),
+    ...canvases.issues,
+  ];
+  return { documents, decisions, checkedDecisions, owners, canvases: canvases.records, issues };
+}
 
-  // 3. Build decentralized Single-Owner Fact table + detect collisions
-  const ownership: OwnershipRecord[] = [];
-  const ownershipIssues: DiagnosticIssue[] = [];
-  const factOwner = new Map<string, DocEntry>();
-  for (const doc of docs) {
-    if (doc.tier === "playground") continue;
-    for (const fact of doc.owns) {
-      const existing = factOwner.get(fact);
-      if (existing) {
-        ownershipIssues.push({
-          sourcePath: doc.sourcePath,
-          kind: "duplicate-owner",
-          detail: `Fact "${fact}" is claimed by both "${existing.sourcePath}" and "${doc.sourcePath}".`,
-        });
-      } else {
-        factOwner.set(fact, doc);
-        ownership.push({
-          fact,
-          ownerTitle: doc.title,
-          ownerRoute: doc.route,
-          ownerSourcePath: doc.sourcePath,
-          tier: doc.tier,
-        });
-      }
-    }
-  }
-  ownership.sort((a, b) => a.fact.localeCompare(b.fact));
+function buildDoc(
+  source: ScannedDocument,
+  placement: DocPlacement,
+  config: ResolvedLociConfig,
+  isDev: boolean,
+): DocEntry {
+  const { repoRoot, site } = config;
+  const { sourcePath, rawMarkdown, bodyMarkdown, frontmatter, tree, owns, views } = source;
+  const absFile = resolve(repoRoot, sourcePath);
+  const h1 = tree.children.find((node) => node.type === "heading" && node.depth === 1);
+  const paragraph = tree.children.find((node) => node.type === "paragraph");
+  const stem = basename(sourcePath, ".md");
+  const title = (typeof frontmatter.title === "string" && frontmatter.title.trim())
+    || (h1 && markdownText(h1).trim())
+    || humanize(/^(?:index|readme)$/i.test(stem) ? basename(dirname(absFile)) : stem);
+  const description = (typeof frontmatter.description === "string" && frontmatter.description.trim())
+    || (paragraph ? markdownText(paragraph).trim().slice(0, 180) : "");
+  const explicitOrder = [frontmatter.order, frontmatter.sidebar_position]
+    .find((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const headingNumber = /^(\d+)\.\s/.exec(title);
+  const order = explicitOrder ?? (stem === "index" || !placement.slug.includes("/")
+    ? 0
+    : headingNumber ? Number(headingNumber[1]) * 10 : 1000);
 
-  const bySlug: Record<string, DocEntry> = {};
-  const bySourcePath: Record<string, DocEntry> = {};
-  for (const doc of docs) {
-    bySlug[doc.slug] = doc;
-    bySourcePath[doc.sourcePath] = doc;
-  }
+  const candidates = [
+    ...(typeof frontmatter.cover === "string" && frontmatter.cover.trim() ? [frontmatter.cover.trim()] : []),
+    `${stem}.cover.svg`,
+    ...(stem.toLowerCase() === "index" ? ["cover.svg"] : []),
+  ];
+  const cover = candidates.map((path) => resolve(dirname(absFile), path)).find((path) =>
+    path.endsWith(".svg") && isInsideRepo(path, repoRoot) && isRealpathInsideRepo(path, repoRoot) && statPath(path)?.isFile(),
+  );
 
-  // 4. Derive automatic backlinks & outgoing links from standard relative Markdown links
-  const backlinks: Record<string, BacklinkRef[]> = {};
-  const outgoingLinks: Record<string, BacklinkRef[]> = {};
-  const pushUniqueRef = (map: Record<string, BacklinkRef[]>, key: string, ref: BacklinkRef) => {
-    const list = (map[key] ??= []);
-    if (!list.some((r) => r.slug === ref.slug && r.sourceKind === ref.sourceKind)) {
-      list.push(ref);
-    }
-  };
-
-  for (const doc of docs) {
-    const absDir = dirname(resolve(repoRoot, doc.sourcePath));
-    const segments = doc.bodyMarkdown.split(/(```[\s\S]*?```)/g);
-    for (let i = 0; i < segments.length; i += 2) {
-      const seg = segments[i];
-      const linkRe = /\[([^\]]+)\]\(([^)\s]+)\)/g;
-      for (const m of seg.matchAll(linkRe)) {
-        const href = m[2];
-        if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#") || href.startsWith("/")) {
-          continue;
-        }
-        const rawPath = href.split("#", 1)[0];
-        if (!rawPath) continue;
-        const absTarget = resolve(absDir, decodeURIComponent(rawPath));
-        const rel = toPosix(relative(repoRoot, absTarget));
-        const target = bySourcePath[rel];
-        if (!target || target.slug === doc.slug) continue;
-
-        pushUniqueRef(outgoingLinks, doc.slug, {
-          sourceKind: "doc",
-          slug: target.slug,
-          title: target.title,
-          route: target.route,
-          section: target.section,
-          description: target.description,
-        });
-        pushUniqueRef(backlinks, target.slug, {
-          sourceKind: "doc",
-          slug: doc.slug,
-          title: doc.title,
-          route: doc.route,
-          section: doc.section,
-          description: doc.description,
-        });
-      }
-    }
-  }
-
-  // 5. Load open JSON Canvas 1.0 (`*.canvas`) spatial maps & register canvas backlinks
-  const canvases: CanvasDocument[] = [];
-  if (config.canvasesDir) {
-    const absCanvasDir = resolve(repoRoot, config.canvasesDir);
-    if (existsSync(absCanvasDir)) {
-      const entries = readdirSync(absCanvasDir)
-        .filter((f) => f.endsWith(".canvas"))
-        .sort();
-      for (const fileName of entries) {
-        const absFile = join(absCanvasDir, fileName);
-        const relPath = toPosix(relative(repoRoot, absFile));
-        try {
-          const parsed = JSON.parse(readFileSync(absFile, "utf8")) as {
-            title?: string;
-            description?: string;
-            tier?: MemoryTier;
-            nodes?: CanvasNode[];
-            edges?: CanvasEdge[];
-          };
-          const id = basename(fileName, ".canvas");
-          const title = parsed.title ?? humanizeFileName(absFile);
-          const description = parsed.description ?? "";
-          const tier: MemoryTier = parsed.tier ?? "evergreen";
-          const nodes: CanvasNode[] = (parsed.nodes ?? []).map((n) => {
-            if (n.type === "file" && n.file) {
-              const target = bySourcePath[toPosix(n.file)];
-              if (target) {
-                pushUniqueRef(backlinks, target.slug, {
-                  sourceKind: "canvas",
-                  slug: `canvas:${id}`,
-                  title: `${title} (Canvas)`,
-                  route: `${base}studio?tab=canvas:${id}`,
-                  section: "Spatial Canvas",
-                  description: description || "Interactive spatial relationship map",
-                });
-                return {
-                  ...n,
-                  resolvedTitle: target.title,
-                  resolvedRoute: target.route,
-                  resolvedSlug: target.slug,
-                  resolvedDescription: target.description,
-                  resolvedTier: target.tier,
-                  resolvedCoverSvg: target.coverSvg,
-                };
-              }
-            }
-            return n;
-          });
-          canvases.push({
-            id,
-            title,
-            description,
-            sourcePath: relPath,
-            tier,
-            nodes,
-            edges: parsed.edges ?? [],
-          });
-        } catch {
-          // Ignore malformed canvas file during draft edits
-        }
-      }
-    }
-  }
-
-  // 6. Parse ROADMAP.md directly into structured tracks (SSoT, zero separate Jira/Kanban file)
-  const roadmap: RoadmapTrack[] = [];
-  const roadmapDoc = bySourcePath["ROADMAP.md"];
-  if (roadmapDoc) {
-    let currentTrack: RoadmapTrack | null = null;
-    let currentSub: string | undefined;
-    const roadmapDir = dirname(resolve(repoRoot, roadmapDoc.sourcePath));
-    for (const rawLine of roadmapDoc.bodyMarkdown.split(/\r?\n/)) {
-      const h2 = rawLine.match(/^##\s+(.+?)\s*$/);
-      if (h2) {
-        const heading = h2[1].trim();
-        const lower = heading.toLowerCase();
-        const status: RoadmapTrack["status"] =
-          lower.includes("not planned") || lower.includes("deferred")
-            ? "deferred"
-            : lower.includes("engine") || lower.includes("benchmark") || lower.includes("figure")
-              ? "active"
-              : "planned";
-        currentTrack = {
-          id: heading.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-          title: heading,
-          status,
-          items: [],
-        };
-        currentSub = undefined;
-        roadmap.push(currentTrack);
-        continue;
-      }
-      const h3 = rawLine.match(/^###\s+(.+?)\s*$/);
-      if (h3 && currentTrack) {
-        currentSub = h3[1].trim();
-        continue;
-      }
-      const bullet = rawLine.match(/^(?:-|\d+\.)\s+(.+)$/);
-      if (bullet && currentTrack) {
-        const body = bullet[1].trim();
-        const links: Array<{ label: string; route: string }> = [];
-        for (const lm of body.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)) {
-          const href = lm[2];
-          if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#")) continue;
-          const [rawPath, hash = ""] = href.split("#", 2);
-          const rel = toPosix(relative(repoRoot, resolve(roadmapDir, decodeURIComponent(rawPath))));
-          const target = bySourcePath[rel];
-          if (target) {
-            links.push({ label: lm[1], route: `${target.route}${hash ? `#${hash}` : ""}` });
-          }
-        }
-        const cleaned = body
-          .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-          .replace(/`([^`]+)`/g, "$1");
-        const boldMatch = cleaned.match(/^\*\*([^*]+?)\*\*:?\s*(.*)$/);
-        const item: RoadmapItem = boldMatch
-          ? {
-              title: boldMatch[1].replace(/:$/, "").trim(),
-              summary: boldMatch[2].trim(),
-              subsection: currentSub,
-              links,
-            }
-          : {
-              title: cleaned.slice(0, 72) + (cleaned.length > 72 ? "…" : ""),
-              summary: cleaned,
-              subsection: currentSub,
-              links,
-            };
-        currentTrack.items.push(item);
-      }
+  for (const view of views) {
+    for (const target of view.targets) {
+      target.href = formatSourceHref({ repoRoot, relPath: target.path, line: target.resolvedLine, isDev, site });
     }
   }
 
   return {
-    isDev,
-    base,
-    site: config.site,
-    docs,
+    ...placement,
+    sourcePath,
+    route: joinRoute(site.base, placement.slug),
+    title,
+    description,
+    order,
+    owns,
+    views,
+    ...(cover && { coverPath: toPosix(relative(repoRoot, cover)), coverSvg: readFileSync(cover, "utf8").trim() }),
+    frontmatter,
+    rawMarkdown,
+    bodyMarkdown,
+    mtimeMs: statSync(absFile).mtimeMs,
+  };
+}
+
+function buildNavSections(docs: DocEntry[]): NavSection[] {
+  const grouped = new Map<string, NavSection>();
+  for (const { section, sectionOrder, audience, tier, title, slug, route, order } of docs) {
+    const key = JSON.stringify([sectionOrder, section, tier]);
+    let group = grouped.get(key);
+    if (!group) {
+      group = { section, order: sectionOrder, audience, tier, items: [] };
+      grouped.set(key, group);
+    }
+    group.items.push({ title, slug, route, tier, order });
+  }
+  return [...grouped.values()]
+    .sort((a, b) => a.order - b.order || a.section.localeCompare(b.section))
+    .map((group) => {
+      group.items.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+      return group;
+    });
+}
+
+function buildOwnership(owners: ReadonlyMap<string, string>, bySourcePath: Record<string, DocEntry>): OwnershipRecord[] {
+  const ownership: OwnershipRecord[] = [];
+  for (const [fact, sourcePath] of owners) {
+    const doc = bySourcePath[sourcePath];
+    if (doc) ownership.push({
+      fact, ownerTitle: doc.title, ownerRoute: doc.route, ownerSourcePath: doc.sourcePath, tier: doc.tier,
+    });
+  }
+  return ownership.sort((a, b) => a.fact.localeCompare(b.fact));
+}
+
+function docRef({ slug, title, route, section, description }: DocEntry): BacklinkRef {
+  return { sourceKind: "doc", slug, title, route, section, description };
+}
+
+function addRef(refs: Record<string, BacklinkRef[]>, slug: string, ref: BacklinkRef): void {
+  const list = (refs[slug] ??= []);
+  if (!list.some((item) => item.slug === ref.slug && item.sourceKind === ref.sourceKind)) list.push(ref);
+}
+
+/** Reads and parses a `.canvas` JSON file, returning `undefined` when unreadable or invalid JSON. */
+export function readCanvasJson(absPath: string): unknown {
+  try {
+    return JSON.parse(readFileSync(absPath, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+interface ScannedCanvas {
+  canvas: CanvasDocument;
+  fileTargets: Map<CanvasDocument["nodes"][number], string>;
+}
+
+function scanCanvases(config: ResolvedLociConfig, includeDrafts: boolean) {
+  const { repoRoot, paths } = config;
+  const records: ScannedCanvas[] = [];
+  const issues: DiagnosticIssue[] = [];
+  if (!paths.canvases) return { records, issues };
+  const canvasRoot = resolve(repoRoot, paths.canvases);
+  const files = collectFiles(canvasRoot, ".canvas", (path) => {
+    if (!isInsideRepo(path, repoRoot) || !isRealpathInsideRepo(path, repoRoot)) return false;
+    const rel = toPosix(relative(repoRoot, path));
+    return !isViewsPath(rel, config) && (includeDrafts || !isL0Path(rel, paths.l0, repoRoot));
+  });
+
+  for (const file of files) {
+    const sourcePath = toPosix(relative(repoRoot, file));
+    const issue = (detail: string) => issues.push({ severity: "error", kind: "dead-link", sourcePath, detail });
+    const parsed = readCanvasJson(file) as Partial<CanvasDocument> | undefined;
+    if (parsed === undefined) {
+      issue(`Canvas "${sourcePath}" must contain valid JSON.`);
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const { nodes = [], edges = [] } = parsed;
+    const id = toPosix(relative(canvasRoot, file)).slice(0, -".canvas".length);
+    const title = typeof parsed.title === "string" ? parsed.title : humanize(basename(id));
+    const description = typeof parsed.description === "string" ? parsed.description : "";
+    const declaredTier = parsed.tier;
+    const tier = isL0Path(sourcePath, paths.l0, repoRoot) ? "l0"
+      : declaredTier === "l0" || declaredTier === "l1" || declaredTier === "harness" ? declaredTier : "l2";
+    if (tier === "l0" && !includeDrafts) continue;
+
+    const fileTargets: ScannedCanvas["fileTargets"] = new Map();
+    if (Array.isArray(nodes)) {
+      for (const node of nodes) {
+        if (node?.type !== "file") continue;
+        const label = `Canvas file node "${node.id ?? "(unnamed)"}"`;
+        if (typeof node.file !== "string" || !node.file.trim()) {
+          issue(`${label} is missing its file path.`);
+          continue;
+        }
+        const target = resolve(repoRoot, toPosix(node.file));
+        const rel = toPosix(relative(repoRoot, target));
+        if (!isInsideRepo(target, repoRoot) || !statPath(target)?.isFile()) {
+          issue(`${label} points to missing file "${node.file}".`);
+        } else if (!isRealpathInsideRepo(target, repoRoot)) {
+          issue(`${label} points to "${node.file}" through a symlink that escapes the repository root.`);
+        } else {
+          fileTargets.set(node, rel);
+        }
+      }
+    }
+    if (Array.isArray(nodes) && Array.isArray(edges)) {
+      records.push({ canvas: { id, sourcePath, title, description, tier, nodes, edges }, fileTargets });
+    }
+  }
+  return { records, issues };
+}
+
+function compileCanvases(
+  records: ScannedCanvas[],
+  graph: Pick<RepoDocGraph, "base" | "bySourcePath" | "backlinks">,
+): CanvasDocument[] {
+  return records.map(({ canvas, fileTargets }) => {
+    const { id, title, description, nodes } = canvas;
+    const ref: BacklinkRef = {
+      sourceKind: "canvas",
+      slug: `canvas:${id}`,
+      title: `${title} (Canvas)`,
+      route: joinRoute(graph.base, `canvas/${id}`),
+      section: "Spatial Canvas",
+      description: description || "Interactive spatial relationship map",
+    };
+    const resolvedNodes = nodes.flatMap((node) => {
+      if (!node || typeof node !== "object") return [];
+      if (node.type === "embed") return typeof node.view === "string" && node.view ? [node] : [];
+      const path = fileTargets.get(node);
+      const target = path === undefined ? undefined : graph.bySourcePath[path];
+      if (!target) return [node];
+      addRef(graph.backlinks, target.slug, ref);
+      return [{
+        ...node,
+        resolvedTitle: target.title,
+        resolvedRoute: target.route,
+        resolvedSlug: target.slug,
+        resolvedDescription: target.description,
+        resolvedTier: target.tier,
+        resolvedCoverSvg: target.coverSvg,
+      }];
+    });
+    return { ...canvas, nodes: resolvedNodes };
+  });
+}
+
+function buildRoadmap(tree: MarkdownRoot, links: ReturnType<typeof scanRepoLinks>): RoadmapTrack[] {
+  const destinations = new Map(links.map((link) => [link.node, link.target]));
+  const tracks: RoadmapTrack[] = [];
+  let track: RoadmapTrack | undefined;
+  let subsection: string | undefined;
+
+  for (const node of tree.children) {
+    if (node.type === "heading" && node.depth === 2) {
+      const title = markdownText(node).trim();
+      const lower = title.toLowerCase();
+      const status = /deferred|not planned/.test(lower) ? "deferred" : /core|engine/.test(lower) ? "active" : "planned";
+      track = { id: lower.replace(/[^a-z0-9]+/g, "-"), title, status, items: [] };
+      tracks.push(track);
+      subsection = undefined;
+    } else if (track && node.type === "heading" && node.depth === 3) {
+      subsection = markdownText(node).trim();
+    } else if (track && node.type === "list") {
+      for (const item of node.children) {
+        const paragraph = item.children[0];
+        if (paragraph?.type !== "paragraph") continue;
+        const bold = paragraph.children[0];
+        const text = markdownText(paragraph).trim();
+        const title = bold?.type === "strong"
+          ? markdownText(bold).replace(/:\s*$/, "").trim()
+          : text.length > 72 ? `${text.slice(0, 72)}…` : text;
+        const summary = bold?.type === "strong"
+          ? paragraph.children.slice(1).map(markdownText).join("").replace(/^\s*:?\s*/, "")
+          : text;
+        const links: Array<{ label: string; route: string }> = [];
+        visit(item, (link) => {
+          if (link.type !== "link" && link.type !== "linkReference") return;
+          const target = destinations.get(link);
+          if (target?.kind === "doc") links.push({ label: markdownText(link), route: target.href });
+        });
+        track.items.push({ title, summary, subsection, links });
+      }
+    }
+  }
+  return tracks;
+}
+
+/** Options controlling draft inclusion and dev-mode source links during graph compilation. */
+export interface GraphBuildOptions {
+  includeDrafts?: boolean;
+  isDev?: boolean;
+}
+
+const graphRoots = new WeakMap<RepoDocGraph, string>();
+const graphIntegrityIssues = new WeakMap<RepoDocGraph, DiagnosticIssue[]>();
+const docMetadata = new WeakMap<DocEntry, Pick<ScannedDocument, "issues" | "lineOffset" | "links">>();
+
+/** Returns integrity diagnostics collected while compiling `graph` (empty if compiled externally). */
+export function getGraphIntegrityIssues(graph: RepoDocGraph): readonly DiagnosticIssue[] {
+  return graphIntegrityIssues.get(graph) ?? [];
+}
+
+/**
+ * Returns cached parse/link metadata for `doc` when compiled by `buildRepositoryGraph`,
+ * or parses `doc.bodyMarkdown` and validates relative links on demand.
+ */
+export function getDocRenderContext(
+  doc: DocEntry,
+  graph: RepoDocGraph,
+  configInput?: LociConfig | ResolvedLociConfig,
+) {
+  const repoRoot = graphRoots.get(graph) ?? resolve(configInput?.repoRoot ?? process.cwd());
+  const tree = parseMarkdown(doc.bodyMarkdown);
+  const metadata = docMetadata.get(doc);
+  if (metadata) return { repoRoot, tree, ...metadata };
+  const lineOffset = countFrontmatterLines(doc.rawMarkdown);
+  const links = scanDocumentLinks(tree, doc.sourcePath, doc.tier, { repoRoot, paths: graph.paths }, lineOffset);
+  return { repoRoot, tree, lineOffset, links, issues: links.issues };
+}
+
+/**
+ * Compiles the full repository knowledge graph (`docs`, `decisions`, `views`, `nav`, `ownership`,
+ * `backlinks`, `canvases`, and `roadmap`).
+ *
+ * Passing a boolean for `options` sets both `includeDrafts` and `isDev` to that value.
+ *
+ * @throws {Error} When `configInput` fails to load or two documents produce the same route `slug`.
+ */
+export function buildRepositoryGraph(
+  configInput?: LociConfig | ResolvedLociConfig,
+  options?: boolean | GraphBuildOptions,
+): RepoDocGraph {
+  const config = configInput && "viewFenceNames" in configInput
+    ? configInput
+    : loadLociConfig(configInput?.repoRoot, configInput);
+  const { repoRoot, site, paths, sources, glossary } = config;
+  const { includeDrafts = false, isDev = false } = typeof options === "boolean"
+    ? { includeDrafts: options, isDev: options }
+    : options ?? {};
+
+  const scan = scanWorkspace(config, includeDrafts);
+  const docs: DocEntry[] = [];
+  const bySourcePath: Record<string, DocEntry> = Object.create(null);
+  const bySlug: Record<string, DocEntry> = Object.create(null);
+  const rel = (path: string) => toPosix(relative(repoRoot, path));
+  const filesBelow = (root: string) => [...scan.documents.keys()]
+    .map((path) => resolve(repoRoot, path)).filter((file) => isInsideRepo(file, root));
+
+  const addDoc = (file: string, placement: DocPlacement) => {
+    const sourcePath = rel(file);
+    if (bySourcePath[sourcePath]) return;
+    const source = scan.documents.get(sourcePath)!;
+    const doc = buildDoc(source, placement, config, isDev);
+    if (bySlug[doc.slug]) {
+      throw new Error(`[@loci/core] Duplicate route slug "${doc.slug}" generated from "${sourcePath}".`);
+    }
+    bySlug[doc.slug] = bySourcePath[sourcePath] = doc;
+    docs.push(doc);
+    const { issues, lineOffset, links } = source;
+    docMetadata.set(doc, { issues, lineOffset, links });
+  };
+
+  const slugBelow = (root: string, file: string) => toPosix(relative(root, file)).slice(0, -3);
+  if (sources) {
+    for (const [index, rule] of sources.entries()) {
+      const root = resolve(repoRoot, rule.path);
+      const excluded = new Set(rule.exclude?.map((path) => rel(resolve(repoRoot, path))));
+      for (const file of filesBelow(root)) {
+        if (scan.documents.get(rel(file))?.tier === "l0" || excluded.has(rel(file))) continue;
+        const name = root === file ? basename(file, ".md").toLowerCase() : slugBelow(root, file);
+        const slug = joinRoute(rule.routePrefix ?? "/", name).slice(1);
+        addDoc(file, {
+          slug,
+          tier: rule.tier,
+          audience: rule.audience,
+          section: rule.section,
+          sectionOrder: rule.sectionOrder ?? (index + 1) * 10,
+        });
+      }
+    }
+  } else {
+    for (const path of paths.l2) {
+      const root = resolve(repoRoot, path);
+      for (const file of filesBelow(root)) {
+        if (scan.documents.get(rel(file))?.tier !== "l2") continue;
+        const slug = slugBelow(root, file);
+        const folder = slug.includes("/") ? slug.split("/")[0] : undefined;
+        const audience = folder && /^(design|architecture|internals|spec|specs|rfcs)$/i.test(folder) ? "builder" : "reader";
+        addDoc(file, {
+          slug,
+          tier: "l2",
+          audience,
+          section: folder ? humanize(folder) : "Documentation",
+          sectionOrder: !folder ? 10 : audience === "reader" ? 20 : 30,
+        });
+      }
+    }
+
+    const root = resolve(repoRoot, paths.l1);
+    for (const file of filesBelow(root)) {
+      if (scan.documents.get(rel(file))?.tier === "l1") {
+        addDoc(file, { ...decisionsPlacement, slug: `decisions/${slugBelow(root, file)}` });
+      }
+    }
+    for (const path of paths.harness) {
+      const file = resolve(repoRoot, path);
+      if (scan.documents.get(rel(file))?.tier === "harness") {
+        addDoc(file, { ...harnessPlacement, slug: `harness/${basename(file, ".md").toLowerCase()}` });
+      }
+    }
+  }
+
+  if (includeDrafts) {
+    const root = resolve(repoRoot, paths.l0);
+    for (const file of filesBelow(root)) {
+      addDoc(file, { ...draftsPlacement, slug: `drafts/${slugBelow(root, file)}` });
+    }
+  }
+
+  const indexes = { site, bySourcePath };
+  const backlinks: RepoDocGraph["backlinks"] = Object.create(null);
+  const outgoingLinks: RepoDocGraph["outgoingLinks"] = Object.create(null);
+  let roadmap: RoadmapTrack[] = [];
+  for (const doc of docs) {
+    const { tree, links: { destinations } } = scan.documents.get(doc.sourcePath)!;
+    const links = scanRepoLinks(tree, destinations, indexes);
+    for (const { target } of links) {
+      if (target.kind !== "doc" || target.doc === doc) continue;
+      addRef(outgoingLinks, doc.slug, docRef(target.doc));
+      addRef(backlinks, target.doc.slug, docRef(doc));
+    }
+    if (doc.sourcePath === "ROADMAP.md") roadmap = buildRoadmap(tree, links);
+  }
+
+  const roadmapPath = resolve(repoRoot, "ROADMAP.md");
+  if (!bySourcePath["ROADMAP.md"] && isRealpathInsideRepo(roadmapPath, repoRoot)
+    && !isL0Path("ROADMAP.md", paths.l0, repoRoot) && statPath(roadmapPath)?.isFile()) {
+    const scanned = scan.documents.get("ROADMAP.md");
+    const tree = scanned?.tree ?? parseMarkdown(parseDocumentMarkdown(readFileSync(roadmapPath, "utf8")).bodyMarkdown);
+    const destinations = scanned?.links.destinations ?? scanDocumentLinks(tree, "ROADMAP.md", "harness", config, 0).destinations;
+    roadmap = buildRoadmap(tree, scanRepoLinks(tree, destinations, indexes));
+  }
+
+  const graph: RepoDocGraph = {
+    ...indexes,
     bySlug,
-    bySourcePath,
+    base: site.base,
+    paths,
+    isDev,
+    includeDrafts,
+    repoRef: resolveRepoRef(repoRoot, site),
+    docs,
+    decisions: scan.decisions,
+    views: docs.flatMap((doc) => doc.views),
     nav: {
-      reader: buildNavSections(docs, "reader"),
-      builder: buildNavSections(docs, "builder"),
-      playground: isDev ? buildNavSections(docs, "builder", "playground") : [],
+      reader: buildNavSections(docs.filter((doc) => doc.tier !== "l0" && doc.audience === "reader")),
+      builder: buildNavSections(docs.filter((doc) => doc.tier !== "l0" && doc.audience === "builder")),
+      drafts: buildNavSections(docs.filter((doc) => doc.tier === "l0")),
     },
-    ownership,
-    ownershipIssues,
+    ownership: buildOwnership(scan.owners, bySourcePath),
+    ownershipIssues: scan.issues.filter((issue) => issue.kind === "duplicate-owner"),
     backlinks,
     outgoingLinks,
-    canvases,
-    glossary: config.glossary ?? [],
+    canvases: compileCanvases(scan.canvases, { bySourcePath, base: site.base, backlinks }),
+    glossary,
     roadmap,
   };
+  graphRoots.set(graph, repoRoot);
+  graphIntegrityIssues.set(graph, scan.issues);
+  return graph;
 }

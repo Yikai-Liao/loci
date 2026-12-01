@@ -1,0 +1,19 @@
+---
+import { getGraph, renderDocBySlug } from "virtual:loci";
+import DocLayout from "../layouts/DocLayout.astro";
+
+const graph = getGraph();
+const entry =
+  graph.bySourcePath["README.md"] ??
+  graph.bySourcePath["docs/design/protocol-v0.1.md"] ??
+  graph.docs[0];
+
+if (!entry) {
+  throw new Error("[@loci/site] No repository documents discovered.");
+}
+
+const rendered = await renderDocBySlug(entry.slug);
+const backlinks = graph.backlinks[entry.slug] ?? [];
+---
+
+<DocLayout doc={entry} html={rendered?.html ?? ""} graph={graph} backlinks={backlinks} />

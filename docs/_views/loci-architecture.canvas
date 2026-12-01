@@ -1,0 +1,68 @@
+{
+  "title": "Loci v0.1 Architecture Atlas",
+  "description": "Spatial map of Loci's governance contracts, protocol spec, Cordis runtime layers, and roadmap.",
+  "nodes": [
+    {
+      "id": "harness-agents",
+      "type": "file",
+      "file": "AGENTS.md",
+      "x": 40,
+      "y": 40,
+      "width": 250,
+      "height": 110
+    },
+    {
+      "id": "l1-index",
+      "type": "file",
+      "file": "docs/decisions/index.md",
+      "x": 360,
+      "y": 40,
+      "width": 270,
+      "height": 110
+    },
+    {
+      "id": "l1-cordis",
+      "type": "file",
+      "file": "docs/decisions/cordis-plugin-and-sandbox-kernel.md",
+      "x": 700,
+      "y": 40,
+      "width": 290,
+      "height": 110
+    },
+    {
+      "id": "l2-protocol",
+      "type": "file",
+      "file": "docs/design/protocol-v0.1.md",
+      "x": 180,
+      "y": 230,
+      "width": 280,
+      "height": 120
+    },
+    {
+      "id": "l2-arch",
+      "type": "file",
+      "file": "docs/design/architecture.md",
+      "x": 540,
+      "y": 230,
+      "width": 280,
+      "height": 120
+    },
+    {
+      "id": "roadmap",
+      "type": "file",
+      "file": "ROADMAP.md",
+      "x": 360,
+      "y": 410,
+      "width": 270,
+      "height": 100
+    }
+  ],
+  "edges": [
+    { "id": "e1", "fromNode": "harness-agents", "toNode": "l1-index", "label": "read first" },
+    { "id": "e2", "fromNode": "l1-index", "toNode": "l1-cordis", "label": "active boundary" },
+    { "id": "e3", "fromNode": "harness-agents", "toNode": "l2-protocol", "label": "contracts" },
+    { "id": "e4", "fromNode": "l2-protocol", "toNode": "l2-arch", "label": "implemented by" },
+    { "id": "e5", "fromNode": "l1-cordis", "toNode": "l2-arch", "label": "governs" },
+    { "id": "e6", "fromNode": "l2-arch", "toNode": "roadmap", "label": "tracks" }
+  ]
+}

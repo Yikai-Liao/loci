@@ -1,17 +1,28 @@
 {
   "name": "@loci/core",
   "version": "0.1.0",
-  "description": "Headless Git-native spatial knowledge, Memory Palace documentation, and interactive studio engine for Astro",
+  "description": "Repo-native, agent-agnostic visual verification workstation and knowledge compaction engine",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "loci": "./src/cli.ts"
+  },
   "exports": {
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./check": {
+      "types": "./src/check.ts",
+      "default": "./src/check.ts"
+    },
+    "./pointer": {
+      "types": "./src/pointer.ts",
+      "default": "./src/pointer.ts"
+    },
     "./client": {
-      "types": "./src/client/figure-host.ts",
-      "default": "./src/client/figure-host.ts"
+      "types": "./src/client/view-host.ts",
+      "default": "./src/client/view-host.ts"
     },
     "./viewport": {
       "types": "./src/client/viewport.ts",
@@ -30,6 +41,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
     "@shikijs/rehype": "^3.2.2",
     "gray-matter": "^4.0.3",
     "katex": "^0.16.22",
@@ -47,6 +59,11 @@
   },
   "peerDependencies": {
     "astro": "^6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "astro": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

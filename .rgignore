@@ -1,0 +1,4 @@
+# Human UI view code, deterministic fixtures, and archived decisions stay out of default agent ripgrep searches.
+docs/_views/
+**/_views/
+docs/decisions/archived/

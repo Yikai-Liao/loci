@@ -1,0 +1,22 @@
+---
+import { getGraph, renderDocBySlug } from "virtual:loci";
+import DocLayout from "../layouts/DocLayout.astro";
+
+export function getStaticPaths() {
+  const graph = getGraph();
+  return graph.docs.map((doc) => ({
+    params: { slug: doc.slug },
+  }));
+}
+
+const { slug } = Astro.params;
+const graph = getGraph();
+const doc = slug ? graph.bySlug[slug] : undefined;
+if (!doc) {
+  return Astro.redirect(graph.base);
+}
+const rendered = await renderDocBySlug(doc.slug);
+const backlinks = graph.backlinks[doc.slug] ?? [];
+---
+
+<DocLayout doc={doc} html={rendered?.html ?? ""} graph={graph} backlinks={backlinks} />

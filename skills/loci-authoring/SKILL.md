@@ -9,7 +9,7 @@ description: Author pure-Markdown Loci v0.1 documentation, external _views compo
 
 1. **Read `docs/decisions/index.md` first** before planning or writing code/docs so you never re-introduce rejected designs or deleted legacy shims.
 2. **Keep `.md` 100% pure for Agents.** Never inline JSX/TSX, HTML/CSS widgets, Mermaid blocks, or raw multi-line SVG XML inside `.md`. Place all UI code and deterministic fixtures inside `_views/` (`docs/_views/` for `L2` or `docs/drafts/<topic>/_views/` for `L0`).
-3. **Tokens are cheap; human attention is scarce.** Stage one calm focal point per view (`95% content, 5% progressive chrome`), lead `L2` chapters with standalone `<stem>.cover.svg` landmarks when appropriate, and keep scrollytelling beats to ≤ 3 sentences.
+3. **Tokens are cheap; human attention is scarce.** Stage one primary focal point per view (`95% content, 5% progressive chrome`), lead `L2` chapters with standalone `<stem>.cover.svg` landmarks when appropriate, and keep scrollytelling beats to ≤ 3 sentences.
 
 ## 1. Mounting Interactive Views (` ```view `)
 
@@ -33,8 +33,8 @@ summary: "Four-stage adaptive partition keeps scratch memory at O(√n) (3.5 MiB
 ````
 
 - Required keys: `id`, `kind`, `component`, `summary`.
-- Optional keys: `fixture`, `targets` (`path`, `path#symbol`, `path:Lstart-Lend`), `layout` (`inline | breakout | scrolly`), plus custom serializable props.
-- Components export `mount(stage, ctx)` returning optional `{ updateStep?(i), getState?(), destroy?() }` (or default-export a framework component when the host configures `mountAdapter`). Use `ctx.setState(...)` or `getState()` so **Copy Frame for Agent** emits an accurate `[Loci Context Pointer]`.
+- Optional keys: `fixture`, `targets` (`path`, `path#symbol`, `path:Lstart-Lend`), `layout` (`inline | breakout | scrolly`), `isolation` (`none | shadow | iframe`), plus custom JSON-serializable props.
+- Components export `mount(stage, ctx)` (registering timers, listeners, or audio/GL handles immediately via `ctx.onDispose` / `ctx.effect` / `ctx.signal`) returning optional `{ updateStep?(i), snapshot?(), destroy?() }`, or register a `ViewFrameworkAdapter` on `ctx.views`. Use `isolation: "shadow"` or `"iframe"` when prototyping aggressive styles or untrusted HTML/scripts, and implement `snapshot()` so **Copy Frame for Agent** emits an accurate `[Loci Context Pointer]`.
 
 ## 2. Semantic Tables (`<!-- table: ... -->`)
 
@@ -66,7 +66,7 @@ affects:
 ...
 
 ## 已作废的旧行为与兼容边界
-- State explicitly which legacy paths/formats have zero retained data and MUST NOT be shimmed back.
+- State which legacy paths or formats have no retained data and MUST NOT be shimmed back.
 ```
 
 *(English equivalents `## Decision`, `## Rejected Alternatives`, `## Obsolete Behavior & Compatibility Boundaries` are equally valid.)*
@@ -76,6 +76,6 @@ affects:
 Before merging any branch, settle every draft in `docs/drafts/<topic>/`:
 1. **Promote to L2:** Move lasting docs to `docs/` and components/fixtures to `docs/_views/`.
 2. **Compress to L1:** Delete one-off prototype UI code and record enduring boundaries in `docs/decisions/`.
-3. **Delete:** Remove pure scratch files.
+3. **Delete:** Remove scratch files that introduce no lasting decisions or documentation.
 
-Always verify with `loci check --base main` (and `loci check --merge-gate` prior to merge) so zero broken anchors, unindexed decisions, or silent target drifts slip through.
+Always verify with `loci check --base main` (and `loci check --merge-gate` prior to merge) to catch broken anchors, unindexed decisions, and target drift.
