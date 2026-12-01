@@ -585,3 +585,65 @@ test("refreshes virtual registries on watched changes and keeps integration inst
     expect(invalidated).toEqual([virtualId, virtualId, virtualId, virtualId]);
     expect(reloaded).toEqual(["full-reload", "full-reload", "full-reload", "full-reload"]);
   })));
+
+test("projects N-locale i18n overlays, falls back cleanly for untranslated locales, and resolves _views canvases", async () => {
+  await withTempRepo(async (repoRoot) => {
+    write(repoRoot, "README.md", "# Overview\n\nRead the [Spec](docs/design/spec.md).");
+    write(repoRoot, "docs/_views/arch.canvas", JSON.stringify({
+      nodes: [{ id: "n1", type: "file", file: "docs/design/spec.md", x: 0, y: 0, width: 200, height: 100 }],
+      edges: [],
+    }));
+    write(
+      repoRoot,
+      "docs/design/spec.md",
+      "---\nowns:\n  - core-spec\n---\n\n# Core Spec\n\nDefines Target Drift.\n\n```view\nid: map\nkind: canvas\ncomponent: ../_views/arch.canvas\nsummary: \"Map\"\n```",
+    );
+    write(repoRoot, "docs/_i18n/zh-CN/README.md", "# 总览\n\n请阅读[规范](docs/design/spec.md)。");
+    write(
+      repoRoot,
+      "docs/_i18n/zh-CN/docs/design/spec.md",
+      "# 核心规范\n\n定义目标漂移检查。\n\n```view\nid: map\nkind: canvas\ncomponent: ../_views/arch.canvas\nsummary: \"架构图\"\n```",
+    );
+
+    const graph = buildRepositoryGraph({
+      repoRoot,
+      i18n: {
+        defaultLocale: "en",
+        locales: {
+          en: { label: "English", lang: "en" },
+          "zh-CN": { label: "简体中文", lang: "zh-CN", sectionLabels: { Design: "架构设计", Harness: "工程入口" } },
+          ja: { label: "日本語", lang: "ja" },
+        },
+      },
+      glossary: [
+        { term: "Target Drift", short: "English drift def", route: "/design/spec" },
+        { term: "目标漂移", short: "中文漂移释义", route: "/zh-CN/design/spec", locale: "zh-CN" },
+      ],
+    });
+
+    expect(graph.ownershipIssues).toEqual([]);
+    expect(Object.keys(graph.localized)).toEqual(["en", "zh-CN", "ja"]);
+    expect(graph.localized["zh-CN"].nav.builder[0].section).toBe("架构设计");
+
+    const zhSpec = graph.bySlug["zh-CN/design/spec"]!;
+    expect(zhSpec.isFallbackLocale).toBe(false);
+    expect(zhSpec.translations).toEqual({
+      en: "/design/spec",
+      "zh-CN": "/zh-CN/design/spec",
+      ja: "/ja/design/spec",
+    });
+
+    const jaSpec = graph.bySlug["ja/design/spec"]!;
+    expect(jaSpec.isFallbackLocale).toBe(true);
+    expect(jaSpec.title).toBe("Core Spec");
+
+    const zhReadmeHtml = (await renderDoc(graph.bySlug["zh-CN/harness/readme"]!, graph)).html;
+    expect(zhReadmeHtml).toContain('href="/zh-CN/design/spec"');
+    expect(renderAgentMarkdown(graph.bySlug["zh-CN/harness/readme"]!, graph)).toContain("(/zh-CN/design/spec.md)");
+
+    const zhSpecHtml = (await renderDoc(zhSpec, graph)).html;
+    expect(zhSpecHtml).toContain('data-doc-term="目标漂移"');
+    expect(zhSpecHtml).toContain("resolvedTitle");
+    expect(zhSpecHtml).toContain("核心规范");
+  });
+});

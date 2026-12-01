@@ -1,44 +1,60 @@
 {
   "scenarios": [
     {
-      "id": "upstream-noise",
-      "title": "1. Upstream branch commits ignored via merge-base",
-      "diffRef": "merge-base(origin/main, HEAD) = 4acd29e",
-      "touchedFile": "packages/core/src/check.ts (modified on origin/main only)",
-      "targetAnchor": "packages/core/src/check.ts#checkWorkspace",
+      "id": "merge-base-clean",
+      "title": "1. Non-overlapping hunk outside :L18-L42 stays clean",
+      "titleZh": "1. 改动落在锚点行号 :L18-L42 之外，不误报漂移",
+      "diffRef": "merge-base(origin/main, HEAD)",
+      "touchedFile": "src/dsp/reverb.ts (hunk L3-L8)",
+      "targetAnchor": "src/dsp/reverb.ts:L18-L42",
+      "hunkSpan": [3, 8],
+      "targetSpan": [18, 42],
       "companionsUpdated": [],
       "verdict": "clean",
-      "explanation": "Diff runs against merge-base(base, HEAD) rather than raw origin/main, so upstream commits never trigger false-positive PR drift warnings."
+      "explanation": "Diff is computed from merge-base(origin/main, HEAD), and modified lines L3-L8 do not overlap the view's :L18-L42 target range.",
+      "explanationZh": "基于 merge-base 计算分支净改动，且修改行 L3-L8 与视图声明的 :L18-L42 区间无重叠，保持 clean。"
     },
     {
-      "id": "range-drift",
+      "id": "overlapping-target-drift",
       "title": "2. Overlapping hunk without doc/fixture update -> target-drift",
-      "diffRef": "merge-base(origin/main, HEAD) = 4acd29e",
-      "touchedFile": "packages/core/src/protocol.ts (hunk @@ -23,12 +23,15 @@)",
-      "targetAnchor": "packages/core/src/protocol.ts:L22-L46",
+      "titleZh": "2. 改动命中锚点区间但未同步更新文档或组件 -> target-drift",
+      "diffRef": "merge-base(origin/main, HEAD)",
+      "touchedFile": "src/dsp/reverb.ts (hunk L24-L33)",
+      "targetAnchor": "src/dsp/reverb.ts:L18-L42",
+      "hunkSpan": [24, 33],
+      "targetSpan": [18, 42],
       "companionsUpdated": [],
       "verdict": "target-drift",
-      "explanation": "Modified lines [23..37] overlap target range :L22-L46 while neither owning Markdown, component, nor fixture changed."
+      "explanation": "Lines L24-L33 intersect :L18-L42 while neither the owning Markdown doc, view component, nor fixture was updated.",
+      "explanationZh": "修改行 L24-L33 命中 :L18-L42 锚点区间，但关联的 Markdown 结论、视图组件与 fixture 均未同步更新，触发 target-drift 警告。"
     },
     {
-      "id": "co-updated",
-      "title": "3. Co-updating fixture or Markdown suppresses drift",
-      "diffRef": "merge-base(origin/main, HEAD) = 4acd29e",
-      "touchedFile": "packages/core/src/protocol.ts (hunk @@ -23,12 +23,15 @@)",
-      "targetAnchor": "packages/core/src/protocol.ts:L22-L46",
-      "companionsUpdated": ["docs/_views/fixtures/drift-trace.json"],
+      "id": "companion-updated-clean",
+      "title": "3. Co-updating fixture or Markdown clears drift",
+      "titleZh": "3. 同步更新关联 fixture 或文档后自动消除告警",
+      "diffRef": "merge-base(origin/main, HEAD)",
+      "touchedFile": "src/dsp/reverb.ts (hunk L24-L33)",
+      "targetAnchor": "src/dsp/reverb.ts:L18-L42",
+      "hunkSpan": [24, 33],
+      "targetSpan": [18, 42],
+      "companionsUpdated": ["docs/_views/fixtures/reverb-tail.json"],
       "verdict": "clean",
-      "explanation": "Updating any companion verification artifact (doc, component, or fixture) in the same change set clears the drift warning."
+      "explanation": "Updating the paired fixture (or doc/component) in the same diff confirms the human verification artifact stayed in sync.",
+      "explanationZh": "同一提交内更新了配对的 fixture（或文档/组件），确认人类验证材料已与源码保持一致。"
     },
     {
-      "id": "zombie-recreated",
-      "title": "4. Recreating a deleted legacy path -> decision-impact",
-      "diffRef": "HEAD (untracked file detected)",
-      "touchedFile": "packages/core/src/check-drafts.ts (untracked)",
-      "targetAnchor": "affects: packages/core/src",
+      "id": "recreated-legacy-decision-impact",
+      "title": "4. Recreating a deleted legacy file -> decision-impact",
+      "titleZh": "4. 重新创建已废弃旧文件路径 -> decision-impact",
+      "diffRef": "merge-base(origin/main, HEAD)",
+      "touchedFile": "packages/core/src/client/figure-host.ts (new file)",
+      "targetAnchor": "affects: packages/core/src/client",
+      "hunkSpan": [1, 60],
+      "targetSpan": [1, 60],
       "companionsUpdated": [],
       "verdict": "decision-impact",
-      "explanation": "git ls-files --others catches newly recreated files under active L1 decision affects prefixes before they are even staged."
+      "explanation": "An active L1 decision governs `packages/core/src/client` and forbids `figure-host.ts`; recreating it raises `decision-impact`.",
+      "explanationZh": "活跃的 L1 决策红线管辖该路径并明确废除 `figure-host.ts`，一旦被陌生 Agent 重新加回即触发 `decision-impact` 拦截提醒。"
     }
   ]
 }

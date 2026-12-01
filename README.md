@@ -1,7 +1,3 @@
----
-cover: ./docs/_views/covers/palace-hero.cover.svg
----
-
 # Loci
 
 **Tokens are cheap; human attention is scarce.** Loci is a repository-native, agent-agnostic Memory Palace workstation and negative-constraint engine (`@loci/core` + `loci` CLI).

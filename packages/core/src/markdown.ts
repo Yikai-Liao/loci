@@ -13,7 +13,7 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import { formatSourceHref } from "./config.ts";
-import { getDocRenderContext, readCanvasJson, scanRepoLinks, viewAssetFile, type MarkdownRoot } from "./graph.ts";
+import { getDocRenderContext, readCanvasJson, resolveCanvasSpec, scanRepoLinks, viewAssetFile, type MarkdownRoot } from "./graph.ts";
 import type {
   DocEntry,
   GlossaryTerm,
@@ -52,8 +52,10 @@ function viewHtml(view: ViewContract, doc: DocEntry, graph: RepoDocGraph, repoRo
     if (driverId === "svg-inline") {
       svg = readFileSync(absComponent, "utf8").trim();
     } else if (driverId === "json-canvas") {
-      const canvas = graph.canvases.find((item) => item.sourcePath === componentPath) ?? readCanvasJson(absComponent);
-      if (canvas !== undefined) serialized.props = { ...props, canvas };
+      const rawCanvas = graph.canvases.find((item) => item.sourcePath === componentPath) ?? readCanvasJson(absComponent);
+      if (rawCanvas !== undefined) {
+        serialized.props = { ...props, canvas: resolveCanvasSpec(rawCanvas, graph, doc.locale) };
+      }
     } else if (driverId === "iframe-sandbox" && componentPath.endsWith(".html")) {
       serialized.props = { ...props, __sandboxHtml: readFileSync(absComponent, "utf8") };
     }
@@ -290,9 +292,9 @@ function enhanceTable(table: HtmlElement, dir: TableDirective): HtmlElement {
 
       const cellText = htmlText(td).trim();
       if (dir.verdict && colIdx > 0) {
-        if (/^(yes|pass|passed|true|✓|✔)$/i.test(cellText)) {
+        if (/^(yes|pass|passed|true|✓|✔|是|支持|通过|允许)$/i.test(cellText)) {
           td.properties["data-verdict"] = "yes";
-        } else if (/^(no|fail|failed|false|✗|✘)$/i.test(cellText)) {
+        } else if (/^(no|fail|failed|false|✗|✘|否|不支持|不进入|禁止)$/i.test(cellText)) {
           td.properties["data-verdict"] = "no";
         }
       }
@@ -339,8 +341,13 @@ function tagGlossaryTerms(tree: HtmlRoot, glossary: GlossaryTerm[]): void {
     .flatMap(({ term, aliases }) => [term, ...(aliases ?? [])].filter(Boolean).map((label) => ({ label, term })))
     .sort((a, b) => b.label.length - a.label.length);
   if (labels.length === 0) return;
-  const escaped = labels.map(({ label }) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const pattern = new RegExp(`\\b(${escaped.join("|")})\\b`, "gi");
+  const escaped = labels.map(({ label }) => {
+    const raw = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pre = /^[A-Za-z0-9_]/.test(label) ? "(?<![A-Za-z0-9_])" : "";
+    const post = /[A-Za-z0-9_]$/.test(label) ? "(?![A-Za-z0-9_])" : "";
+    return `${pre}${raw}${post}`;
+  });
+  const pattern = new RegExp(`(${escaped.join("|")})`, "gi");
   const canonical = new Map(labels.map(({ label, term }) => [label.toLowerCase(), term]));
   const seen = new Map<string, number>();
   const skippedTags = new Set(["a", "code", "pre", "h1", "h2", "h3", "h4", "abbr", "script", "style", "svg"]);
@@ -379,6 +386,17 @@ function tagGlossaryTerms(tree: HtmlRoot, glossary: GlossaryTerm[]): void {
   walk(tree);
 }
 
+const shikiPipeline = unified().use(rehypeShiki, {
+  themes: { light: "github-light", dark: "github-dark-dimmed" },
+  defaultColor: false,
+  langAlias: {
+    view: "yaml",
+    canvas: "json",
+  },
+});
+const htmlStringifier = unified().use(rehypeStringify, { characterReferences: { useNamedReferences: true } });
+const renderedDocCache = new WeakMap<DocEntry, Map<RepoDocGraph, Promise<RenderedDoc>>>();
+
 /**
  * Compiles `doc.bodyMarkdown` into headless HTML with graph-resolved links, `<loci-view>` stages,
  * scrollytelling `<section>` bindings, `<!-- table: ... -->` attributes, glossary tags (up to 2 per term),
@@ -389,9 +407,29 @@ export async function renderDoc(
   graph: RepoDocGraph,
   configInput?: LociConfig | ResolvedLociConfig,
 ): Promise<RenderedDoc> {
+  if (configInput === undefined) {
+    let byGraph = renderedDocCache.get(doc);
+    if (!byGraph) {
+      byGraph = new Map();
+      renderedDocCache.set(doc, byGraph);
+    }
+    const cached = byGraph.get(graph);
+    if (cached) return cached;
+    const pending = compileDocUncached(doc, graph);
+    byGraph.set(graph, pending);
+    return pending;
+  }
+  return compileDocUncached(doc, graph, configInput);
+}
+
+async function compileDocUncached(
+  doc: DocEntry,
+  graph: RepoDocGraph,
+  configInput?: LociConfig | ResolvedLociConfig,
+): Promise<RenderedDoc> {
   const context = getDocRenderContext(doc, graph, configInput);
   const { repoRoot, lineOffset, tree, links, issues } = context;
-  for (const { destination, target } of scanRepoLinks(tree, links.destinations, graph)) {
+  for (const { destination, target } of scanRepoLinks(tree, links.destinations, graph, doc.locale)) {
     if (target.kind !== "missing" && target.href) destination.url = target.href;
   }
 
@@ -405,7 +443,7 @@ export async function renderDoc(
 
   const headings: Heading[] = [];
   let hasScrolly = false;
-  const compiler = unified()
+  const preShiki = unified()
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeRaw)
     .use(rehypeSlug)
@@ -429,14 +467,14 @@ export async function renderDoc(
       });
     })
     .use(rehypeKatex)
-    .use(() => (html: HtmlRoot) => tagGlossaryTerms(html, graph.glossary))
-    .use(rehypeShiki, {
-      themes: { light: "github-light", dark: "github-dark-dimmed" },
-      defaultColor: false,
-    })
-    .use(rehypeStringify, { characterReferences: { useNamedReferences: true } });
+    .use(() => (html: HtmlRoot) => {
+      const defaultLocale = Object.keys(graph.localized ?? {})[0] ?? "en";
+      const activeGlossary = graph.glossary.filter((g) => (g.locale ?? defaultLocale) === (doc.locale ?? defaultLocale));
+      tagGlossaryTerms(html, activeGlossary);
+    });
 
-  const html = compiler.stringify(await compiler.run(tree));
+  const hast = await shikiPipeline.run(await preShiki.run(tree));
+  const html = htmlStringifier.stringify(hast);
   return { html, headings, issues: [...issues], hasScrolly };
 }
 
@@ -453,7 +491,7 @@ export function renderAgentMarkdown(
   const { tree, links } = getDocRenderContext(doc, graph, configInput);
   const body = doc.bodyMarkdown;
   const edits = new Map<number, { start: number; end: number; replacement: string }>();
-  for (const { range, target } of scanRepoLinks(tree, links.destinations, graph)) {
+  for (const { range, target } of scanRepoLinks(tree, links.destinations, graph, doc.locale)) {
     if (!range || target.kind === "missing" || !target.twinHref) continue;
     const href = target.twinHref.replace(/[<>\r\n]/g, encodeURIComponent);
     const literal = body[range.start] === "<" || /[\s()]/.test(href);

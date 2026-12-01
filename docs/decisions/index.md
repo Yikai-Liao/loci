@@ -1,7 +1,3 @@
----
-cover: ../_views/covers/decisions-ledger.cover.svg
----
-
 # Active Decisions & Obsolete Constraints Index
 
 Incoming coding agents MUST read this index before planning or modifying code so rejected designs and deleted legacy paths are never reintroduced.

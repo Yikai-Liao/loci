@@ -1,28 +1,45 @@
 ---
-import { getGraph, renderDocBySlug } from "virtual:loci";
+import { getGraph, renderAgentMdBySlug, renderDocBySlug } from "virtual:loci";
 import DocLayout from "../layouts/DocLayout.astro";
 
 export function getStaticPaths() {
   const graph = getGraph();
-  return graph.docs.map((doc) => ({
+  const defaultLocale = Object.keys(graph.localized)[0] ?? "en";
+  const localeHomePaths = Object.keys(graph.localized)
+    .filter((locale) => locale !== defaultLocale)
+    .map((locale) => ({ params: { slug: locale } }));
+  const docPaths = graph.docs.map((doc) => ({
     params: { slug: doc.slug },
   }));
+  return [...localeHomePaths, ...docPaths];
 }
 
 const { slug } = Astro.params;
 const graph = getGraph();
-const doc = slug ? graph.bySlug[slug] : undefined;
+const defaultLocale = Object.keys(graph.localized)[0] ?? "en";
+const isLocaleHome = Boolean(slug && slug !== defaultLocale && graph.localized[slug]);
+
+const doc = isLocaleHome
+  ? graph.bySlug[`${slug}/harness/readme`] ?? graph.docs.find((d) => d.locale === slug)
+  : slug
+    ? graph.bySlug[slug]
+    : undefined;
+
 if (!doc) {
   return Astro.redirect(graph.base);
 }
+
 const rendered = await renderDocBySlug(doc.slug);
+const agentMd = renderAgentMdBySlug(doc.slug) ?? doc.rawMarkdown;
 const backlinks = graph.backlinks[doc.slug] ?? [];
 ---
 
 <DocLayout
   doc={doc}
   html={rendered?.html ?? ""}
+  agentMarkdown={agentMd}
   headings={rendered?.headings ?? []}
   graph={graph}
   backlinks={backlinks}
+  isHome={isLocaleHome}
 />

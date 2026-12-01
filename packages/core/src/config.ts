@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
-import type { DocBudgetRule, LociConfig, MemoryTier, ResolvedLociConfig, ResolvedLociSite } from "./types.ts";
+import type { DocBudgetRule, LocaleConfig, LociConfig, MemoryTier, ResolvedLociConfig, ResolvedLociSite } from "./types.ts";
 
 /** Converts platform path separators to POSIX forward slashes. */
 export function toPosix(p: string): string {
@@ -123,6 +123,24 @@ export function loadLociConfig(repoRoot?: string, overrides?: LociConfig): Resol
   const merged = { ...fileConfig, ...overrides };
   const paths = { ...fileConfig.paths, ...overrides?.paths };
   const site = { ...fileConfig.site, ...overrides?.site };
+  const i18nRaw = { ...fileConfig.i18n, ...overrides?.i18n };
+  const defaultLocale = i18nRaw.defaultLocale?.trim() || "en";
+  const rawLocales = isPlainObject(i18nRaw.locales) ? i18nRaw.locales : {};
+  const locales: Record<string, LocaleConfig> = {};
+  for (const code of new Set([defaultLocale, ...Object.keys(rawLocales)])) {
+    const entry = isPlainObject(rawLocales[code]) ? rawLocales[code] : {};
+    locales[code] = {
+      label: typeof entry.label === "string" && entry.label.trim() ? entry.label.trim() : code.toUpperCase(),
+      lang: typeof entry.lang === "string" && entry.lang.trim() ? entry.lang.trim() : code,
+      ...(isPlainObject(entry.sectionLabels)
+        ? {
+            sectionLabels: Object.fromEntries(
+              Object.entries(entry.sectionLabels).filter(([, v]) => typeof v === "string"),
+            ) as Record<string, string>,
+          }
+        : {}),
+    };
+  }
   const l2 = paths.l2 ?? ["docs"];
   const defaultCanvasDir = resolve(resolvedRoot, "docs/canvases");
   const canvases = paths.canvases !== undefined
@@ -151,6 +169,11 @@ export function loadLociConfig(repoRoot?: string, overrides?: LociConfig): Resol
       base: normalizeBase(site.base ?? "/"),
       editorUriTemplate: site.editorUriTemplate?.trim() || "vscode://file/{absPath}:{line}",
     },
+    i18n: {
+      defaultLocale,
+      locales,
+      dir: normalizeRelPosix(i18nRaw.dir ?? "docs/_i18n"),
+    },
     sources: merged.sources,
     glossary: merged.glossary ?? [],
     budgets: resolveBudgets(merged.budgets),
@@ -172,13 +195,18 @@ export function isL0Path(relPath: string, l0Dir: string, repoRoot: string): bool
 }
 
 /** Returns `true` for paths inside `config.paths.views` or any `_views` subdirectory. */
-export function isViewsPath(relPosixPath: string, config: ResolvedLociConfig): boolean {
+export function isViewsPath(relPosixPath: string, config: Pick<ResolvedLociConfig, "paths">): boolean {
   return isAtOrBelow(relPosixPath, config.paths.views) || /(?:^|\/)_views(?:\/|$)/.test(relPosixPath);
 }
 
-/** Classifies a repo-relative path using precedence: `_views` (`"excluded"`) > `l0` > `l1` > `harness` > `l2`. */
+/** Returns `true` for paths inside `config.i18n.dir` or any `_i18n` overlay directory. */
+export function isI18nPath(relPosixPath: string, config: Pick<ResolvedLociConfig, "i18n">): boolean {
+  return isAtOrBelow(relPosixPath, config.i18n.dir) || /(?:^|\/)_i18n(?:\/|$)/.test(relPosixPath);
+}
+
+/** Classifies a repo-relative path using precedence: `_views` / `_i18n` (`"excluded"`) > `l0` > `l1` > `harness` > `l2`. */
 export function classifyDocTier(relPosixPath: string, config: ResolvedLociConfig): MemoryTier | "excluded" {
-  if (isViewsPath(relPosixPath, config)) return "excluded";
+  if (isViewsPath(relPosixPath, config) || isI18nPath(relPosixPath, config)) return "excluded";
   if (isAtOrBelow(relPosixPath, config.paths.l0)) return "l0";
   if (isAtOrBelow(relPosixPath, config.paths.l1)) return "l1";
   if (config.paths.harness.includes(relPosixPath)) return "harness";

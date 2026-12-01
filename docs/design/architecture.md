@@ -1,5 +1,4 @@
 ---
-cover: ../_views/covers/architecture.cover.svg
 owns:
   - cordis-dual-kernel
   - three-rung-stage-isolation
@@ -11,19 +10,22 @@ owns:
 
 When coding agents generate changes quickly, two bottlenecks limit day-to-day velocity and long-term repository health:
 
-1. **Human comprehension & verification bandwidth:** Reviewers arrive cold with limited attention. Verifying an algorithm trace, state machine, or audio/DSP change through raw diffs is slow and error-prone; humans need interactive views, deterministic fixtures, scroll-driven explanations, and spatial landmarks (`95% content, 5% progressive chrome`).
+1. **Human comprehension & verification bandwidth:** Reviewers arrive cold with limited attention. Verifying an algorithm trace, state machine, or audio/DSP change through raw diffs is slow and error-prone; humans need interactive views, deterministic fixtures, and scroll-driven explanations (`95% content, 5% progressive chrome`).
 2. **Cross-session agent context & negative boundaries:** Coding agents degrade when Markdown is polluted with JSX/HTML/CSS UI code, and stateless agents routinely re-introduce rejected designs or deleted legacy shims because deleted code leaves no comments behind.
 
 Loci addresses both problems from Git-tracked files governed by [`docs/design/protocol-v0.1.md`](./protocol-v0.1.md), unified on `@deepseek-ai/cordis` (`4.1.0`) for service registration and reversible effect lifecycles.
 
 ```view
-id: architecture-atlas
-kind: canvas
-component: ../_views/loci-architecture.canvas
+id: architecture-inspector
+kind: diagram
+component: ../_views/ArchitectureMap.ts
 targets:
+  - packages/core/src/kernel.ts#LociHostService
   - packages/core/src/index.ts#lociIntegration
+  - packages/core/src/client/view-host.ts#ViewsService
 layout: breakout
-summary: "Spatial JSON Canvas 1.0 map linking Loci's agent harness, L1 decision ledger, v0.1 protocol, and Cordis runtime layers."
+isolation: shadow
+summary: "Interactive three-layer module and compiler-face explorer mapping Host static verification, Astro dual-track compilation, and Browser stage confinement."
 ```
 
 ---

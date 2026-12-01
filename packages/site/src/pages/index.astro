@@ -1,5 +1,5 @@
 ---
-import { getGraph, renderDocBySlug } from "virtual:loci";
+import { getGraph, renderAgentMdBySlug, renderDocBySlug } from "virtual:loci";
 import DocLayout from "../layouts/DocLayout.astro";
 
 const graph = getGraph();
@@ -13,12 +13,14 @@ if (!entry) {
 }
 
 const rendered = await renderDocBySlug(entry.slug);
+const agentMd = renderAgentMdBySlug(entry.slug) ?? entry.rawMarkdown;
 const backlinks = graph.backlinks[entry.slug] ?? [];
 ---
 
 <DocLayout
   doc={entry}
   html={rendered?.html ?? ""}
+  agentMarkdown={agentMd}
   headings={rendered?.headings ?? []}
   graph={graph}
   backlinks={backlinks}

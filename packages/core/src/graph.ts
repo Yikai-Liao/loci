@@ -13,11 +13,13 @@ import { visit } from "unist-util-visit";
 import {
   classifyDocTier,
   formatSourceHref,
+  isI18nPath,
   isL0Path,
   isRealpathInsideRepo,
   isViewsPath,
   joinRoute,
   loadLociConfig,
+  normalizeRelPosix,
   resolveRepoRef,
   toPosix,
 } from "./config.ts";
@@ -35,6 +37,7 @@ import type {
   DecisionRecord,
   DiagnosticIssue,
   DocEntry,
+  LocaleGraphProjection,
   LociConfig,
   MemoryTier,
   NavSection,
@@ -185,12 +188,18 @@ function scanDocumentLinks(
 
 function linkTarget(
   target: RelativeLink,
-  graph: Pick<RepoDocGraph, "site" | "bySourcePath">,
+  graph: Pick<RepoDocGraph, "site" | "bySourcePath"> & Partial<Pick<RepoDocGraph, "docs">>,
+  locale?: string,
 ): RepoLinkTarget {
   if (target.kind === "missing") return target;
   const { path, suffix, isDirectory } = target;
-  const doc = graph.bySourcePath[path];
-  if (doc) return { kind: "doc", doc, href: `${doc.route}${suffix}`, twinHref: `${doc.route}.md${suffix}` };
+  const canonical = graph.bySourcePath[path];
+  if (canonical) {
+    const doc = (locale && locale !== canonical.locale
+      ? graph.docs?.find((item) => item.canonicalSourcePath === path && item.locale === locale)
+      : undefined) ?? canonical;
+    return { kind: "doc", doc, href: `${doc.route}${suffix}`, twinHref: `${doc.route}.md${suffix}` };
+  }
 
   const { repositoryUrl, defaultBranch } = graph.site;
   if (!repositoryUrl) return { kind: "file" };
@@ -225,11 +234,12 @@ function usedLinkDestinations(tree: MarkdownRoot) {
 export function scanRepoLinks(
   tree: MarkdownRoot,
   destinations: ReadonlyMap<string, RelativeLink | undefined>,
-  graph: Pick<RepoDocGraph, "site" | "bySourcePath">,
+  graph: Pick<RepoDocGraph, "site" | "bySourcePath"> & Partial<Pick<RepoDocGraph, "docs">>,
+  locale?: string,
 ) {
   return usedLinkDestinations(tree).flatMap(({ node, destination }) => {
     const target = destinations.get(destination.url);
-    return target ? [{ node, destination, range: destinationRanges.get(destination), target: linkTarget(target, graph) }] : [];
+    return target ? [{ node, destination, range: destinationRanges.get(destination), target: linkTarget(target, graph, locale) }] : [];
   });
 }
 
@@ -305,7 +315,8 @@ function collectDocumentPaths(config: ResolvedLociConfig, includeDrafts: boolean
   const sourcePaths = new Map<string, MemoryTier>();
   const rel = (path: string) => toPosix(relative(repoRoot, path));
   const accept = (path: string) => isInsideRepo(path, repoRoot) && isRealpathInsideRepo(path, repoRoot)
-    && !isViewsPath(rel(path), config) && (includeDrafts || !isL0Path(rel(path), paths.l0, repoRoot));
+    && !isViewsPath(rel(path), config) && !isI18nPath(rel(path), config)
+    && (includeDrafts || !isL0Path(rel(path), paths.l0, repoRoot));
   const roots = [paths.l1, ...paths.l2, ...paths.harness, ...(includeDrafts ? [paths.l0] : [])];
   for (const root of roots) {
     for (const file of collectFiles(resolve(repoRoot, root), ".md", accept)) {
@@ -409,22 +420,28 @@ function buildDoc(
   placement: DocPlacement,
   config: ResolvedLociConfig,
   isDev: boolean,
+  localeInfo?: { locale: string; canonicalSourcePath: string; canonicalSlug: string; isFallbackLocale: boolean },
 ): DocEntry {
-  const { repoRoot, site } = config;
+  const { repoRoot, site, i18n } = config;
   const { sourcePath, rawMarkdown, bodyMarkdown, frontmatter, tree, owns, views } = source;
+  const canonicalSourcePath = localeInfo?.canonicalSourcePath ?? sourcePath;
+  const locale = localeInfo?.locale ?? i18n.defaultLocale;
+  const canonicalSlug = localeInfo?.canonicalSlug ?? placement.slug;
+  const isFallbackLocale = localeInfo?.isFallbackLocale ?? false;
   const absFile = resolve(repoRoot, sourcePath);
+  const absCanonical = resolve(repoRoot, canonicalSourcePath);
   const h1 = tree.children.find((node) => node.type === "heading" && node.depth === 1);
   const paragraph = tree.children.find((node) => node.type === "paragraph");
-  const stem = basename(sourcePath, ".md");
+  const stem = basename(canonicalSourcePath, ".md");
   const title = (typeof frontmatter.title === "string" && frontmatter.title.trim())
     || (h1 && markdownText(h1).trim())
-    || humanize(/^(?:index|readme)$/i.test(stem) ? basename(dirname(absFile)) : stem);
+    || humanize(/^(?:index|readme)$/i.test(stem) ? basename(dirname(absCanonical)) : stem);
   const description = (typeof frontmatter.description === "string" && frontmatter.description.trim())
     || (paragraph ? markdownText(paragraph).trim().slice(0, 180) : "");
   const explicitOrder = [frontmatter.order, frontmatter.sidebar_position]
     .find((value): value is number => typeof value === "number" && Number.isFinite(value));
   const headingNumber = /^(\d+)\.\s/.exec(title);
-  const order = explicitOrder ?? (stem === "index" || !placement.slug.includes("/")
+  const order = explicitOrder ?? (stem === "index" || !canonicalSlug.includes("/")
     ? 0
     : headingNumber ? Number(headingNumber[1]) * 10 : 1000);
 
@@ -433,7 +450,7 @@ function buildDoc(
     `${stem}.cover.svg`,
     ...(stem.toLowerCase() === "index" ? ["cover.svg"] : []),
   ];
-  const cover = candidates.map((path) => resolve(dirname(absFile), path)).find((path) =>
+  const cover = candidates.map((path) => resolve(dirname(absCanonical), path)).find((path) =>
     path.endsWith(".svg") && isInsideRepo(path, repoRoot) && isRealpathInsideRepo(path, repoRoot) && statPath(path)?.isFile(),
   );
 
@@ -446,6 +463,11 @@ function buildDoc(
   return {
     ...placement,
     sourcePath,
+    canonicalSourcePath,
+    canonicalSlug,
+    locale,
+    isFallbackLocale,
+    translations: {},
     route: joinRoute(site.base, placement.slug),
     title,
     description,
@@ -499,7 +521,35 @@ function addRef(refs: Record<string, BacklinkRef[]>, slug: string, ref: Backlink
   if (!list.some((item) => item.slug === ref.slug && item.sourceKind === ref.sourceKind)) list.push(ref);
 }
 
-/** Reads and parses a `.canvas` JSON file, returning `undefined` when unreadable or invalid JSON. */
+/** Resolves `file` nodes in any JSON Canvas spec (including `_views/*.canvas`) against localized `graph.docs`. */
+export function resolveCanvasSpec(
+  rawCanvas: unknown,
+  graph: Pick<RepoDocGraph, "bySourcePath" | "docs">,
+  locale?: string,
+): unknown {
+  if (!rawCanvas || typeof rawCanvas !== "object" || Array.isArray(rawCanvas)) return rawCanvas;
+  const spec = rawCanvas as { nodes?: CanvasDocument["nodes"] };
+  if (!Array.isArray(spec.nodes)) return rawCanvas;
+  const resolvedNodes = spec.nodes.map((node) => {
+    if (!node || typeof node !== "object" || node.type !== "file" || typeof node.file !== "string") return node;
+    const relPath = normalizeRelPosix(node.file);
+    const canonical = graph.bySourcePath[relPath];
+    if (!canonical) return node;
+    const target = (locale && locale !== canonical.locale
+      ? graph.docs.find((doc) => doc.canonicalSourcePath === relPath && doc.locale === locale)
+      : undefined) ?? canonical;
+    return {
+      ...node,
+      resolvedTitle: target.title,
+      resolvedRoute: target.route,
+      resolvedSlug: target.slug,
+      resolvedDescription: target.description,
+      resolvedTier: target.tier,
+      resolvedCoverSvg: target.coverSvg,
+    };
+  });
+  return { ...rawCanvas, nodes: resolvedNodes };
+}
 export function readCanvasJson(absPath: string): unknown {
   try {
     return JSON.parse(readFileSync(absPath, "utf8"));
@@ -675,7 +725,7 @@ export function getDocRenderContext(
   const metadata = docMetadata.get(doc);
   if (metadata) return { repoRoot, tree, ...metadata };
   const lineOffset = countFrontmatterLines(doc.rawMarkdown);
-  const links = scanDocumentLinks(tree, doc.sourcePath, doc.tier, { repoRoot, paths: graph.paths }, lineOffset);
+  const links = scanDocumentLinks(tree, doc.canonicalSourcePath || doc.sourcePath, doc.tier, { repoRoot, paths: graph.paths }, lineOffset);
   return { repoRoot, tree, lineOffset, links, issues: links.issues };
 }
 
@@ -694,7 +744,7 @@ export function buildRepositoryGraph(
   const config = configInput && "viewFenceNames" in configInput
     ? configInput
     : loadLociConfig(configInput?.repoRoot, configInput);
-  const { repoRoot, site, paths, sources, glossary } = config;
+  const { repoRoot, site, i18n, paths, sources, glossary } = config;
   const { includeDrafts = false, isDev = false } = typeof options === "boolean"
     ? { includeDrafts: options, isDev: options }
     : options ?? {};
@@ -706,12 +756,17 @@ export function buildRepositoryGraph(
   const rel = (path: string) => toPosix(relative(repoRoot, path));
   const filesBelow = (root: string) => [...scan.documents.keys()]
     .map((path) => resolve(repoRoot, path)).filter((file) => isInsideRepo(file, root));
+  const defaultSectionLabels = i18n.locales[i18n.defaultLocale]?.sectionLabels ?? {};
 
   const addDoc = (file: string, placement: DocPlacement) => {
     const sourcePath = rel(file);
     if (bySourcePath[sourcePath]) return;
     const source = scan.documents.get(sourcePath)!;
-    const doc = buildDoc(source, placement, config, isDev);
+    const localizedPlacement = {
+      ...placement,
+      section: defaultSectionLabels[placement.section] ?? placement.section,
+    };
+    const doc = buildDoc(source, localizedPlacement, config, isDev);
     if (bySlug[doc.slug]) {
       throw new Error(`[@loci/core] Duplicate route slug "${doc.slug}" generated from "${sourcePath}".`);
     }
@@ -778,32 +833,180 @@ export function buildRepositoryGraph(
     }
   }
 
-  const indexes = { site, bySourcePath };
+  const canonicalDocs = [...docs];
+  const canonicalDecisions = scan.decisions.map((d) => ({
+    ...d,
+    locale: i18n.defaultLocale,
+    canonicalSourcePath: d.sourcePath,
+  }));
+  const decisionByCanonical = new Map(canonicalDecisions.map((d) => [d.sourcePath, d]));
+  const extraTrees = new WeakMap<DocEntry, MarkdownRoot>();
+
+  for (const locale of Object.keys(i18n.locales)) {
+    if (locale === i18n.defaultLocale) continue;
+    const sectionLabels = i18n.locales[locale]?.sectionLabels ?? {};
+    for (const canonical of canonicalDocs) {
+      const slug = `${locale}/${canonical.canonicalSlug}`;
+      const section = sectionLabels[canonical.section] ?? canonical.section;
+      const overlayRel = posix.join(i18n.dir, locale, canonical.sourcePath);
+      const overlayAbs = resolve(repoRoot, overlayRel);
+      let localizedDoc: DocEntry;
+
+      if (isInsideRepo(overlayAbs, repoRoot) && isRealpathInsideRepo(overlayAbs, repoRoot) && statPath(overlayAbs)?.isFile()) {
+        const rawMarkdown = readFileSync(overlayAbs, "utf8");
+        const issues: DiagnosticIssue[] = [];
+        let parsedMd: ReturnType<typeof parseDocumentMarkdown>;
+        try {
+          parsedMd = parseDocumentMarkdown(rawMarkdown);
+        } catch (error) {
+          issues.push(frontmatterIssue(overlayRel, error, false));
+          const lineOffset = countFrontmatterLines(rawMarkdown);
+          parsedMd = { frontmatter: {}, bodyMarkdown: rawMarkdown.split(/\r?\n/).slice(lineOffset).join("\n"), lineOffset };
+        }
+        const tree = parseMarkdown(parsedMd.bodyMarkdown);
+        const parsedViews = parseDocViews({
+          bodyMarkdown: parsedMd.bodyMarkdown,
+          docPath: canonical.sourcePath,
+          repoRoot,
+          viewFenceNames: config.viewFenceNames,
+          lineOffset: parsedMd.lineOffset,
+        }, tree);
+        issues.push(...parsedViews.issues);
+        for (const view of parsedViews.views) {
+          issues.push(...verifyViewTargetsAndAssets(view, repoRoot, { docTier: canonical.tier, l0Dir: paths.l0 }));
+        }
+        const links = scanDocumentLinks(tree, canonical.sourcePath, canonical.tier, config, parsedMd.lineOffset);
+        issues.push(...links.issues);
+        scan.issues.push(...issues);
+
+        localizedDoc = buildDoc(
+          {
+            sourcePath: overlayRel,
+            tier: canonical.tier,
+            rawMarkdown,
+            ...parsedMd,
+            frontmatter: { ...canonical.frontmatter, ...parsedMd.frontmatter },
+            tree,
+            owns: canonical.owns,
+            views: parsedViews.views,
+            links,
+            issues,
+          },
+          { slug, tier: canonical.tier, audience: canonical.audience, section, sectionOrder: canonical.sectionOrder },
+          config,
+          isDev,
+          { locale, canonicalSourcePath: canonical.sourcePath, canonicalSlug: canonical.canonicalSlug, isFallbackLocale: false },
+        );
+        localizedDoc.order = canonical.order;
+        docMetadata.set(localizedDoc, { issues, lineOffset: parsedMd.lineOffset, links });
+        extraTrees.set(localizedDoc, tree);
+      } else {
+        localizedDoc = {
+          ...canonical,
+          slug,
+          locale,
+          section,
+          isFallbackLocale: true,
+          translations: {},
+          route: joinRoute(site.base, slug),
+        };
+        const canonicalMeta = docMetadata.get(canonical);
+        if (canonicalMeta) docMetadata.set(localizedDoc, canonicalMeta);
+      }
+
+      if (bySlug[localizedDoc.slug]) {
+        throw new Error(`[@loci/core] Duplicate localized route slug "${localizedDoc.slug}".`);
+      }
+      bySlug[localizedDoc.slug] = localizedDoc;
+      docs.push(localizedDoc);
+    }
+  }
+
+  for (const canonical of canonicalDocs) {
+    const family = docs.filter((d) => d.canonicalSourcePath === canonical.sourcePath);
+    const translations: Record<string, string> = {};
+    for (const member of family) {
+      translations[member.locale] = canonical.sourcePath === "README.md"
+        ? (member.locale === i18n.defaultLocale ? site.base : joinRoute(site.base, member.locale))
+        : member.route;
+    }
+    for (const member of family) member.translations = translations;
+  }
+
+  const indexes = { site, bySourcePath, docs };
   const backlinks: RepoDocGraph["backlinks"] = Object.create(null);
   const outgoingLinks: RepoDocGraph["outgoingLinks"] = Object.create(null);
-  let roadmap: RoadmapTrack[] = [];
+  const roadmapsByLocale: Record<string, RoadmapTrack[]> = Object.create(null);
   for (const doc of docs) {
-    const { tree, links: { destinations } } = scan.documents.get(doc.sourcePath)!;
-    const links = scanRepoLinks(tree, destinations, indexes);
+    const tree = scan.documents.get(doc.sourcePath)?.tree ?? extraTrees.get(doc) ?? parseMarkdown(doc.bodyMarkdown);
+    const destinations = docMetadata.get(doc)!.links.destinations;
+    const links = scanRepoLinks(tree, destinations, indexes, doc.locale);
     for (const { target } of links) {
       if (target.kind !== "doc" || target.doc === doc) continue;
       addRef(outgoingLinks, doc.slug, docRef(target.doc));
       addRef(backlinks, target.doc.slug, docRef(doc));
     }
-    if (doc.sourcePath === "ROADMAP.md") roadmap = buildRoadmap(tree, links);
+    if (doc.canonicalSourcePath === "ROADMAP.md") {
+      roadmapsByLocale[doc.locale] = buildRoadmap(tree, links);
+    }
   }
 
+  let roadmap = roadmapsByLocale[i18n.defaultLocale] ?? [];
   const roadmapPath = resolve(repoRoot, "ROADMAP.md");
   if (!bySourcePath["ROADMAP.md"] && isRealpathInsideRepo(roadmapPath, repoRoot)
     && !isL0Path("ROADMAP.md", paths.l0, repoRoot) && statPath(roadmapPath)?.isFile()) {
     const scanned = scan.documents.get("ROADMAP.md");
     const tree = scanned?.tree ?? parseMarkdown(parseDocumentMarkdown(readFileSync(roadmapPath, "utf8")).bodyMarkdown);
     const destinations = scanned?.links.destinations ?? scanDocumentLinks(tree, "ROADMAP.md", "harness", config, 0).destinations;
-    roadmap = buildRoadmap(tree, scanRepoLinks(tree, destinations, indexes));
+    roadmap = buildRoadmap(tree, scanRepoLinks(tree, destinations, indexes, i18n.defaultLocale));
+    roadmapsByLocale[i18n.defaultLocale] = roadmap;
   }
 
+  const localized: Record<string, LocaleGraphProjection> = Object.create(null);
+  for (const [locale, meta] of Object.entries(i18n.locales)) {
+    const localeDocs = docs.filter((doc) => doc.locale === locale);
+    const localeDecisions: DecisionRecord[] = [];
+    for (const canonicalDec of canonicalDecisions) {
+      if (locale === i18n.defaultLocale) {
+        localeDecisions.push(canonicalDec);
+        continue;
+      }
+      const member = localeDocs.find((d) => d.canonicalSourcePath === canonicalDec.sourcePath);
+      if (member && !member.isFallbackLocale) {
+        const parsedMd = parseDocumentMarkdown(member.rawMarkdown);
+        const tree = extraTrees.get(member) ?? parseMarkdown(parsedMd.bodyMarkdown);
+        const parsed = parseDecisionMarkdown(member.sourcePath, parsedMd, tree);
+        if (parsed.record) {
+          localeDecisions.push({
+            ...parsed.record,
+            locale,
+            canonicalSourcePath: canonicalDec.sourcePath,
+          });
+          continue;
+        }
+      }
+      const fallback = decisionByCanonical.get(canonicalDec.sourcePath);
+      if (fallback) localeDecisions.push({ ...fallback, locale });
+    }
+    localized[locale] = {
+      locale,
+      label: meta.label,
+      lang: meta.lang,
+      homeRoute: locale === i18n.defaultLocale ? site.base : joinRoute(site.base, locale),
+      nav: {
+        reader: buildNavSections(localeDocs.filter((doc) => doc.tier !== "l0" && doc.audience === "reader")),
+        builder: buildNavSections(localeDocs.filter((doc) => doc.tier !== "l0" && doc.audience === "builder")),
+        drafts: buildNavSections(localeDocs.filter((doc) => doc.tier === "l0")),
+      },
+      decisions: localeDecisions,
+      roadmap: roadmapsByLocale[locale] ?? roadmap,
+    };
+  }
+
+  const defaultProjection = localized[i18n.defaultLocale];
   const graph: RepoDocGraph = {
-    ...indexes,
+    site,
+    bySourcePath,
     bySlug,
     base: site.base,
     paths,
@@ -811,13 +1014,10 @@ export function buildRepositoryGraph(
     includeDrafts,
     repoRef: resolveRepoRef(repoRoot, site),
     docs,
-    decisions: scan.decisions,
-    views: docs.flatMap((doc) => doc.views),
-    nav: {
-      reader: buildNavSections(docs.filter((doc) => doc.tier !== "l0" && doc.audience === "reader")),
-      builder: buildNavSections(docs.filter((doc) => doc.tier !== "l0" && doc.audience === "builder")),
-      drafts: buildNavSections(docs.filter((doc) => doc.tier === "l0")),
-    },
+    decisions: canonicalDecisions,
+    views: canonicalDocs.flatMap((doc) => doc.views),
+    nav: defaultProjection.nav,
+    localized,
     ownership: buildOwnership(scan.owners, bySourcePath),
     ownershipIssues: scan.issues.filter((issue) => issue.kind === "duplicate-owner"),
     backlinks,

@@ -1,4 +1,5 @@
 ---
+import { ClientRouter } from "astro:transitions";
 import type { BacklinkRef, DocEntry, Heading, MemoryTier, RepoDocGraph } from "@loci/core";
 import type { WikiIndexPayload } from "@loci/core/wiki";
 import "../styles/workstation.css";
@@ -6,44 +7,124 @@ import "../styles/workstation.css";
 interface Props {
   doc: DocEntry;
   html: string;
+  agentMarkdown: string;
   headings?: Heading[];
   graph: RepoDocGraph;
   backlinks: BacklinkRef[];
   isHome?: boolean;
 }
 
-const { doc, html, headings = [], graph, backlinks, isHome = false } = Astro.props;
+const { doc, html, agentMarkdown, headings = [], graph, backlinks, isHome = false } = Astro.props;
 
-const tierLabels: Record<MemoryTier, string> = {
-  l0: "L0 · Branch Draft",
-  l1: "L1 · Decision Ledger",
-  l2: "L2 · Evergreen Palace",
-  harness: "Agent Harness",
+interface UiStrings {
+  tierShort: Record<MemoryTier, string>;
+  scratchHeading: string;
+  scratchEmpty: string;
+  l2Heading: string;
+  l1Heading: string;
+  harnessHeading: string;
+  humanTab: string;
+  agentTab: string;
+  copyMd: string;
+  copiedMd: string;
+  onThisPage: string;
+  referencedBy: string;
+  fallbackNotice: string;
+  governs: string;
+  redlineHead: string;
+  inspectDecision: string;
+  ledgerKicker: string;
+  roadmapKicker: string;
+  roomsKicker: string;
+  toolbar: { openComponent: string; expand: string; closeExpand: string; copyFrame: string };
+}
+
+const UI_DICTIONARY: Record<string, UiStrings> = {
+  en: {
+    tierShort: { l0: "L0", l1: "L1", l2: "L2", harness: "Harness" },
+    scratchHeading: "L0 · Scratch",
+    scratchEmpty: "0 unsettled · docs/drafts/",
+    l2Heading: "L2 · Evergreen",
+    l1Heading: "L1 · Decisions",
+    harnessHeading: "Harness",
+    humanTab: "Reader",
+    agentTab: ".md Twin",
+    copyMd: "Copy .md",
+    copiedMd: "✓ Copied",
+    onThisPage: "On this page",
+    referencedBy: "Referenced by",
+    fallbackNotice: "Not localized yet — showing canonical source.",
+    governs: "Governs",
+    redlineHead: "Do not reintroduce",
+    inspectDecision: "Full rationale →",
+    ledgerKicker: "Compiled Decision Guardrails",
+    roadmapKicker: "Milestone Tracks",
+    roomsKicker: "Chapters",
+    toolbar: { openComponent: "Source", expand: "Expand", closeExpand: "Collapse", copyFrame: "Copy frame" },
+  },
+  "zh-CN": {
+    tierShort: { l0: "L0", l1: "L1", l2: "L2", harness: "入口" },
+    scratchHeading: "L0 · 草稿试验场",
+    scratchEmpty: "0 篇未结算 · docs/drafts/",
+    l2Heading: "L2 · 长期文档",
+    l1Heading: "L1 · 决策账本",
+    harnessHeading: "工程治理",
+    humanTab: "阅读视图",
+    agentTab: "纯 .md",
+    copyMd: "复制 .md",
+    copiedMd: "✓ 已复制",
+    onThisPage: "本页目录",
+    referencedBy: "反向引用",
+    fallbackNotice: "当前章节暂未翻译，展示主语言规范源。",
+    governs: "管辖",
+    redlineHead: "禁回退边界",
+    inspectDecision: "完整论证 →",
+    ledgerKicker: "结构化决策红线清单",
+    roadmapKicker: "演进轨道总览",
+    roomsKicker: "核心章节",
+    toolbar: { openComponent: "组件源码", expand: "展开", closeExpand: "收起", copyFrame: "复制帧给 Agent" },
+  },
 };
 
-const sections = [
-  ...graph.nav.drafts,
-  ...graph.nav.reader,
-  ...graph.nav.builder,
-];
+const defaultLocale = Object.keys(graph.localized)[0] ?? "en";
+const activeLocale = doc.locale ?? defaultLocale;
+const localeProj = graph.localized[activeLocale] ?? graph.localized[defaultLocale];
+const ui = UI_DICTIONARY[activeLocale] ?? UI_DICTIONARY[defaultLocale] ?? UI_DICTIONARY.en;
 
-const isDecisionIndex = doc.sourcePath === `${graph.paths.l1}/index.md`;
-const isAgentsGuide = doc.sourcePath === "AGENTS.md";
-const isRoadmap = doc.sourcePath === "ROADMAP.md";
-const activeDecision = graph.decisions.find((d) => d.sourcePath === doc.sourcePath);
+const localeDocs = graph.docs.filter((d) => d.locale === activeLocale);
+const findLocaleDoc = (canonicalPath: string) =>
+  localeDocs.find((d) => d.canonicalSourcePath === canonicalPath) ?? graph.bySourcePath[canonicalPath];
 
-const galleryDocs = isHome
+const draftItems = localeProj.nav.drafts.flatMap((s) => s.items);
+const l2Items = [...localeProj.nav.reader, ...localeProj.nav.builder]
+  .filter((s) => s.tier === "l2")
+  .flatMap((s) => s.items);
+const l1Items = localeProj.nav.builder.filter((s) => s.tier === "l1").flatMap((s) => s.items);
+const harnessItems = localeProj.nav.builder.filter((s) => s.tier === "harness").flatMap((s) => s.items);
+
+const orderedDecisions = [...localeProj.decisions].sort((a, b) => {
+  const posA = doc.bodyMarkdown.indexOf(a.canonicalSourcePath?.split("/").pop() ?? "");
+  const posB = doc.bodyMarkdown.indexOf(b.canonicalSourcePath?.split("/").pop() ?? "");
+  if (posA !== -1 && posB !== -1) return posA - posB;
+  return (a.canonicalSourcePath ?? a.sourcePath).localeCompare(b.canonicalSourcePath ?? b.sourcePath);
+});
+const isDecisionIndex = doc.canonicalSourcePath === `${graph.paths.l1}/index.md`;
+const isRoadmap = doc.canonicalSourcePath === "ROADMAP.md";
+const activeDecision = localeProj.decisions.find((d) => d.canonicalSourcePath === doc.canonicalSourcePath);
+
+const homeCards = isHome
   ? [
-      graph.bySourcePath["docs/design/protocol-v0.1.md"],
-      graph.bySourcePath["docs/design/architecture.md"],
-      graph.bySourcePath[`${graph.paths.l1}/index.md`],
-      graph.bySourcePath["ROADMAP.md"],
+      findLocaleDoc("docs/design/protocol-v0.1.md"),
+      findLocaleDoc("docs/design/architecture.md"),
+      findLocaleDoc(`${graph.paths.l1}/index.md`),
+      findLocaleDoc("ROADMAP.md"),
     ].filter((d): d is DocEntry => Boolean(d))
   : [];
 
+const activeGlossary = graph.glossary.filter((g) => (g.locale ?? defaultLocale) === activeLocale);
 const wikiIndex: WikiIndexPayload = {
   terms: Object.fromEntries(
-    graph.glossary.flatMap((g) =>
+    activeGlossary.flatMap((g) =>
       [g.term, ...(g.aliases ?? [])].map((key) => [
         key,
         { term: g.term, short: g.short, route: g.route },
@@ -51,7 +132,7 @@ const wikiIndex: WikiIndexPayload = {
     ),
   ),
   pages: Object.fromEntries(
-    graph.docs.map((entry) => [
+    localeDocs.map((entry) => [
       entry.route.replace(/\/+$/, "") || "/",
       {
         title: entry.title,
@@ -64,318 +145,361 @@ const wikiIndex: WikiIndexPayload = {
   ),
 };
 
-function compactObsoleteText(raw: string): string[] {
+function formatInlineMarkdown(raw: string): string {
+  const escaped = raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return escaped
+    .replace(/`{3,}\s*([a-zA-Z0-9_-]+)/g, "<code>```$1</code>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+
+function compactObsoleteHtml(raw: string): string[] {
   return raw
     .split(/\r?\n/)
     .map((line) => line.replace(/^\s*[-*]\s*/, "").trim())
     .filter((line) => line.length > 0)
-    .slice(0, 4);
+    .slice(0, 4)
+    .map(formatInlineMarkdown);
 }
+
+const itemHref = (slug: string, canonicalPath?: string) => {
+  if (canonicalPath === "README.md") return localeProj.homeRoute;
+  return graph.bySlug[slug]?.route ?? `/${slug}`;
+};
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={localeProj.lang} data-locale={activeLocale}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{isHome ? `${graph.site.title} — Memory Palace Workstation` : `${doc.title} — ${graph.site.title}`}</title>
+    <title>{isHome ? `${graph.site.title} — ${graph.site.description}` : `${doc.title} — ${graph.site.title}`}</title>
     <meta name="description" content={doc.description || graph.site.description} />
     <link rel="alternate" type="text/markdown" href={`${doc.route}.md`} />
+    {Object.entries(doc.translations).map(([loc, href]) => (
+      <link rel="alternate" hreflang={graph.localized[loc]?.lang ?? loc} href={href} />
+    ))}
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpolygon points='16,6 25,16 16,26 7,16' fill='none' stroke='%232dd4bf' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23f59e0b'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316171a'/%3E%3Cpolygon points='16,7 24,16 16,25 8,16' fill='none' stroke='%230f766e' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23eceef2'/%3E%3C/svg%3E"
     />
+    <ClientRouter />
     <script is:inline>
       (() => {
-        try {
-          const saved = localStorage.getItem("loci-theme");
-          if (saved === "dark" || saved === "light") {
-            document.documentElement.dataset.theme = saved;
-          }
-        } catch {}
+        const applyTheme = (doc) => {
+          try {
+            const saved = localStorage.getItem("loci-theme");
+            if (saved === "dark" || saved === "light") {
+              doc.documentElement.dataset.theme = saved;
+            }
+          } catch {}
+        };
+        applyTheme(document);
+        document.addEventListener("astro:before-swap", (ev) => applyTheme(ev.newDocument));
       })();
     </script>
   </head>
-  <body class="loci-shell" data-tier={doc.tier}>
-    <div class="loci-frame" data-has-toc={headings.length >= 2 ? "true" : "false"}>
-      <aside class="loci-nav">
+  <body class="loci-shell">
+    <div class="loci-frame">
+      <aside class="loci-nav" transition:animate="none">
         <div class="loci-brand-row">
-          <a class="loci-brand" href={graph.base}>
-            <span class="loci-brand-gem" aria-hidden="true"></span>
+          <a class="loci-brand" href={localeProj.homeRoute}>
+            <span class="loci-brand-mark" aria-hidden="true"></span>
             <span>{graph.site.title}</span>
           </a>
-          <button
-            type="button"
-            class="loci-theme-btn"
-            id="loci-theme-toggle"
-            title="Toggle light / dark reading palette"
-            aria-label="Toggle theme"
-          >
-            ◐
-          </button>
-        </div>
-        <div class="loci-live-pill" title={`Repository revision: ${graph.repoRef}`}>
-          <span class="loci-live-dot"></span>
-          <span>{graph.repoRef}</span>
+          <div class="loci-top-controls">
+            {Object.keys(graph.localized).length > 1 && (
+              <div class="loci-locale-switch" role="navigation" aria-label="Language">
+                {Object.entries(graph.localized).map(([code, meta]) => (
+                  <a
+                    href={doc.translations[code] ?? meta.homeRoute}
+                    class="loci-locale-link"
+                    data-active={code === activeLocale ? "true" : "false"}
+                  >
+                    {code === "en" ? "EN" : meta.label === "简体中文" ? "中文" : meta.label}
+                  </a>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              class="loci-theme-btn"
+              id="loci-theme-toggle"
+              title="Switch light / dark palette"
+              aria-label="Toggle theme"
+            >
+              ◐
+            </button>
+          </div>
         </div>
 
-        <nav class="loci-nav-scroll" aria-label="Memory Palace Chapters">
-          {sections.map((sec) => (
-            <div class="loci-nav-group" data-nav-tier={sec.tier}>
-              <h2 class="loci-nav-heading">
-                <span>{sec.section}</span>
-                <span class="loci-nav-tier-tag">{sec.tier.toUpperCase()}</span>
-              </h2>
-              <ul class="loci-nav-list">
-                {sec.items.map((item) => {
-                  const itemDoc = graph.bySlug[item.slug];
-                  const viewCount = itemDoc?.views.length ?? 0;
-                  const active = isHome ? itemDoc?.sourcePath === "README.md" : item.slug === doc.slug;
-                  return (
-                    <li>
-                      <a
-                        class="loci-nav-link"
-                        href={item.slug === "harness/readme" ? graph.base : item.route}
-                        data-active={active ? "true" : "false"}
-                        data-item-tier={item.tier}
-                      >
-                        <span class="loci-nav-title">{item.title}</span>
-                        {viewCount > 0 && (
-                          <span class="loci-view-pill" title={`${viewCount} interactive view${viewCount > 1 ? "s" : ""}`}>
-                            {viewCount}
-                          </span>
-                        )}
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
+        <nav class="loci-nav-scroll" aria-label="Memory Tiers">
+          {graph.includeDrafts && (
+            <div class="loci-nav-group">
+              <h2 class="loci-nav-heading">{ui.scratchHeading}</h2>
+              {draftItems.length > 0 ? (
+                <ul class="loci-nav-list">
+                  {draftItems.map((item) => {
+                    const itemDoc = graph.bySlug[item.slug];
+                    return (
+                      <li>
+                        <a
+                          class="loci-nav-link"
+                          href={item.route}
+                          data-active={item.slug === doc.slug ? "true" : "false"}
+                        >
+                          <span>{item.title}</span>
+                          {(itemDoc?.views.length ?? 0) > 0 && (
+                            <span class="loci-nav-num">{itemDoc!.views.length}</span>
+                          )}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p class="loci-scratch-quiet">{ui.scratchEmpty}</p>
+              )}
             </div>
-          ))}
+          )}
+
+          <div class="loci-nav-group">
+            <h2 class="loci-nav-heading">{ui.l2Heading}</h2>
+            <ul class="loci-nav-list">
+              {l2Items.map((item) => {
+                const itemDoc = graph.bySlug[item.slug];
+                const viewCount = itemDoc?.views.length ?? 0;
+                return (
+                  <li>
+                    <a
+                      class="loci-nav-link"
+                      href={item.route}
+                      data-active={!isHome && item.slug === doc.slug ? "true" : "false"}
+                    >
+                      <span>{item.title}</span>
+                      {viewCount > 0 && <span class="loci-nav-num">{viewCount}</span>}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
+          <div class="loci-nav-group">
+            <h2 class="loci-nav-heading">{ui.l1Heading}</h2>
+            <ul class="loci-nav-list">
+              {l1Items.map((item) => (
+                <li>
+                  <a
+                    class="loci-nav-link"
+                    href={item.route}
+                    data-active={!isHome && item.slug === doc.slug ? "true" : "false"}
+                  >
+                    <span>{item.title}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div class="loci-nav-group">
+            <h2 class="loci-nav-heading">{ui.harnessHeading}</h2>
+            <ul class="loci-nav-list">
+              {harnessItems.map((item) => {
+                const itemDoc = graph.bySlug[item.slug];
+                const active = isHome
+                  ? itemDoc?.canonicalSourcePath === "README.md"
+                  : item.slug === doc.slug;
+                return (
+                  <li>
+                    <a
+                      class="loci-nav-link"
+                      href={itemHref(item.slug, itemDoc?.canonicalSourcePath)}
+                      data-active={active ? "true" : "false"}
+                    >
+                      <span>{item.title}</span>
+                      {(itemDoc?.views.length ?? 0) > 0 && (
+                        <span class="loci-nav-num">{itemDoc!.views.length}</span>
+                      )}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </nav>
 
         <div class="loci-nav-footer">
-          <span class="loci-nav-heading">Dual-Track Agent Feeds</span>
-          <div class="loci-feed-links">
-            <a href={`${graph.base}llms.txt`}>/llms.txt</a>
-            <a href={`${doc.route}.md`}>Raw .md Twin</a>
+          <span class="loci-repo-line">{graph.repoRef}</span>
+          <div class="loci-feed-inline">
+            <a href={`${graph.base}llms.txt`} data-astro-reload>llms.txt</a>
+            <span aria-hidden="true">·</span>
+            <a href={`${doc.route}.md`} data-astro-reload>.md</a>
           </div>
         </div>
       </aside>
 
       <main class="loci-main">
-        <header class="loci-hero" data-hero-tier={doc.tier}>
-          <div class="loci-hero-bar">
-            <div class="loci-hero-badges">
-              <span class="loci-tier-badge" data-badge-tier={doc.tier}>{tierLabels[doc.tier]}</span>
-              <code class="loci-source-chip">{doc.sourcePath}</code>
-              {doc.owns.map((claim) => (
-                <span class="loci-owns-chip" title="Canonical single-owner fact">owns: {claim}</span>
-              ))}
-            </div>
-            <div class="loci-hero-actions">
-              <button
-                type="button"
-                class="loci-copy-md-btn"
-                data-twin-url={`${doc.route}.md`}
-              >
-                Copy Pure .md for Agent
+        <header class="loci-eyebrow">
+          <span class="loci-crumb">
+            <strong>{ui.tierShort[doc.tier]}</strong>
+            <span aria-hidden="true">/</span>
+            <span>{doc.canonicalSourcePath}</span>
+          </span>
+          <div class="loci-eyebrow-actions">
+            <div class="loci-track-tabs" role="tablist" aria-label="View Track">
+              <button type="button" class="loci-track-tab" data-track-mode="human" data-active="true">
+                {ui.humanTab}
               </button>
-              <a class="loci-twin-link" href={`${doc.route}.md`}>Open .md →</a>
+              <button type="button" class="loci-track-tab" data-track-mode="agent" data-active="false">
+                {ui.agentTab}
+              </button>
             </div>
+            <button
+              type="button"
+              class="loci-ghost-action"
+              id="loci-copy-md"
+              data-copy-label={ui.copyMd}
+              data-copied-label={ui.copiedMd}
+            >
+              {ui.copyMd}
+            </button>
           </div>
-
-          {doc.coverSvg && (
-            <div class="loci-cover-stage" set:html={doc.coverSvg} />
-          )}
         </header>
 
-        {isHome && galleryDocs.length > 0 && (
-          <section class="loci-palace-gallery" aria-label="Memory Palace Rooms">
-            <div class="loci-section-kicker">
-              <span>Explore the Memory Palace</span>
-              <span>Visual Landmarks · Interactive Stages · Negative Guardrails</span>
-            </div>
-            <div class="loci-gallery-grid">
-              {galleryDocs.map((room) => (
-                <a class="loci-room-card" href={room.route} data-room-tier={room.tier}>
-                  {room.coverSvg && (
-                    <div class="loci-room-cover" set:html={room.coverSvg} />
-                  )}
-                  <div class="loci-room-body">
-                    <div class="loci-room-meta">
-                      <span class="loci-tier-badge" data-badge-tier={room.tier}>{room.tier.toUpperCase()}</span>
-                      {room.views.length > 0 && (
-                        <span class="loci-room-stat">{room.views.length} live {room.views.length === 1 ? "stage" : "stages"}</span>
-                      )}
-                      {room.sourcePath === `${graph.paths.l1}/index.md` && (
-                        <span class="loci-room-stat">{graph.decisions.length} active guardrails</span>
-                      )}
-                    </div>
-                    <h3>{room.title}</h3>
-                    <p>{room.description}</p>
-                  </div>
-                </a>
-              ))}
-            </div>
-          </section>
+        {doc.isFallbackLocale && (
+          <p class="loci-fallback-line">{ui.fallbackNotice}</p>
         )}
 
-        {isAgentsGuide && (
-          <section class="loci-circuit-strip" aria-label="Mandatory Agent Sequence">
-            <a class="loci-circuit-step" href="/decisions/index" data-step-tone="amber">
-              <span class="loci-step-num">01 · READ FIRST</span>
-              <strong>L1 Decision &amp; Red-Line Index</strong>
-              <span>Load retired paths &amp; forbidden shims before planning</span>
-            </a>
-            <div class="loci-circuit-arrow" aria-hidden="true">→</div>
-            <a class="loci-circuit-step" href="/design/protocol-v0.1" data-step-tone="teal">
-              <span class="loci-step-num">02 · CONTRACTS</span>
-              <strong>Pure v0.1 Protocol &amp; Architecture</strong>
-              <span>Zero MDX in Markdown; mount UI exclusively from _views/</span>
-            </a>
-            <div class="loci-circuit-arrow" aria-hidden="true">→</div>
-            <div class="loci-circuit-step" data-step-tone="indigo">
-              <span class="loci-step-num">03 · VERIFY GATES</span>
-              <strong>typecheck · test · loci check</strong>
-              <span>Enforce client/host faces, target anchors &amp; drift gates</span>
-            </div>
-          </section>
-        )}
+        <section class="loci-agent-twin-pane" id="loci-agent-pane" hidden>
+          <div class="loci-twin-pane-head">
+            <span>{doc.route}.md</span>
+            <span>Verbatim Agent Contract</span>
+          </div>
+          <pre class="loci-twin-source" id="loci-twin-raw">{agentMarkdown}</pre>
+        </section>
 
-        {isDecisionIndex && graph.decisions.length > 0 && (
-          <section class="loci-ledger-deck" aria-label="Visual L1 Decision Ledger">
-            <div class="loci-section-kicker">
-              <span>Compiled L1 Guardrail Cards ({graph.decisions.length})</span>
-              <span>Projected automatically from docs/decisions/*.md while keeping index.md &le; 80 lines for Agents</span>
-            </div>
-            <div class="loci-ledger-grid">
-              {graph.decisions.map((record) => {
-                const recordDoc = graph.bySourcePath[record.sourcePath];
-                const redLines = compactObsoleteText(record.obsoleteBoundaries);
+        <div id="loci-human-pane" class="loci-pane-fade">
+          <!-- Always lead with the document's H1 & prose first! -->
+          <article class="doc-prose" data-doc-tier={doc.tier}>
+            {activeDecision && (
+              <div class="loci-colophon" data-colophon-slot>
+                <span class="loci-colophon-status">
+                  <span class="loci-dot"></span>
+                  {activeDecision.status}
+                </span>
+                {activeDecision.branch && <span>· {activeDecision.branch}</span>}
+                <span>· {ui.governs} {activeDecision.affects.join(", ")}</span>
+              </div>
+            )}
+            <Fragment set:html={html} />
+          </article>
+
+          {isDecisionIndex && orderedDecisions.length > 0 && (
+            <section class="loci-ledger-list" aria-label="L1 Guardrails">
+              <h2 class="loci-ledger-heading">{ui.ledgerKicker}</h2>
+              {orderedDecisions.map((record) => {
+                const recordDoc = findLocaleDoc(record.canonicalSourcePath ?? record.sourcePath);
+                const redLines = compactObsoleteHtml(record.obsoleteBoundaries);
                 return (
-                  <article class="loci-decision-card" data-status={record.status}>
-                    <div class="loci-decision-top">
-                      <span class="loci-status-pill" data-status={record.status}>
-                        <span class="loci-status-dot"></span>
-                        {record.status.toUpperCase()}
+                  <article class="loci-ledger-row">
+                    <div class="loci-ledger-row-head">
+                      <h3>
+                        {recordDoc ? <a href={recordDoc.route}>{record.title}</a> : record.title}
+                      </h3>
+                      <span class="loci-ledger-meta">
+                        <span class="loci-dot"></span>
+                        {record.status}{record.branch ? ` · ${record.branch}` : ""}
                       </span>
-                      {record.branch && <code class="loci-branch-chip">branch: {record.branch}</code>}
                     </div>
-                    <h3 class="loci-decision-title">
-                      {recordDoc ? <a href={recordDoc.route}>{record.title}</a> : record.title}
-                    </h3>
-                    <div class="loci-affects-row">
-                      <span class="loci-affects-label">Governs:</span>
-                      {record.affects.map((path) => (
-                        <code class="loci-affect-chip">{path}</code>
-                      ))}
-                    </div>
+                    <p class="loci-ledger-paths">
+                      {ui.governs}: <span>{record.affects.join(" · ")}</span>
+                    </p>
                     {redLines.length > 0 && (
-                      <div class="loci-redline-box">
-                        <div class="loci-redline-head">Do Not Reintroduce · Obsolete Boundaries</div>
-                        <ul>
-                          {redLines.map((line) => (
-                            <li>{line}</li>
+                      <div class="loci-redline-rule">
+                        <span class="loci-redline-label">{ui.redlineHead}</span>
+                        <ul class="loci-redline-list">
+                          {redLines.map((htmlLine) => (
+                            <li set:html={htmlLine} />
                           ))}
                         </ul>
                       </div>
                     )}
                     {recordDoc && (
-                      <a class="loci-decision-cta" href={recordDoc.route}>
-                        Inspect full decision &amp; rejected alternatives →
-                      </a>
+                      <a class="loci-row-link" href={recordDoc.route}>{ui.inspectDecision}</a>
                     )}
                   </article>
                 );
               })}
-            </div>
-          </section>
-        )}
+            </section>
+          )}
 
-        {activeDecision && (
-          <section class="loci-decision-banner" aria-label="Decision Record Metadata">
-            <div class="loci-decision-top">
-              <span class="loci-status-pill" data-status={activeDecision.status}>
-                <span class="loci-status-dot"></span>
-                STATUS: {activeDecision.status.toUpperCase()}
-              </span>
-              {activeDecision.branch && <code class="loci-branch-chip">branch: {activeDecision.branch}</code>}
-              <span class="loci-banner-hint">Guarded against regression by <code>loci check</code></span>
-            </div>
-            <div class="loci-affects-row">
-              <span class="loci-affects-label">Governed Paths (`affects`):</span>
-              {activeDecision.affects.map((path) => (
-                <code class="loci-affect-chip">{path}</code>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {isRoadmap && graph.roadmap.length > 0 && (
-          <section class="loci-roadmap-board" aria-label="Milestone Board">
-            <div class="loci-section-kicker">
-              <span>Live Milestone Board</span>
-              <span>Compiled directly from ROADMAP.md</span>
-            </div>
-            <div class="loci-roadmap-columns">
-              {graph.roadmap.map((track) => (
-                <div class="loci-roadmap-col" data-track-status={track.status}>
-                  <div class="loci-roadmap-col-head">
-                    <span class="loci-track-dot" data-track-status={track.status}></span>
-                    <h3>{track.title}</h3>
-                    <span class="loci-track-count">{track.items.length}</span>
+          {isRoadmap && localeProj.roadmap.length > 0 && (
+            <section class="loci-roadmap-board" aria-label="Milestone Tracks">
+              <h2 class="loci-section-label">{ui.roadmapKicker}</h2>
+              <div class="loci-roadmap-columns">
+                {localeProj.roadmap.map((track) => (
+                  <div class="loci-roadmap-col">
+                    <div class="loci-roadmap-col-head">
+                      <span class="loci-track-dot" data-track-status={track.status}></span>
+                      <h3>{track.title}</h3>
+                      <span class="loci-nav-num">{track.items.length}</span>
+                    </div>
+                    <div class="loci-roadmap-items">
+                      {track.items.map((item) => (
+                        <div class="loci-roadmap-item">
+                          <strong>{item.title}</strong>
+                          <p>{item.summary}</p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div class="loci-roadmap-cards">
-                    {track.items.map((item) => (
-                      <article class="loci-roadmap-card">
-                        <strong>{item.title}</strong>
-                        <p>{item.summary}</p>
-                        {item.links.length > 0 && (
-                          <div class="loci-roadmap-links">
-                            {item.links.map((lnk) => (
-                              <a href={lnk.route}>{lnk.label} →</a>
-                            ))}
-                          </div>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
+                ))}
+              </div>
+            </section>
+          )}
 
-        <article class="doc-prose" data-doc-tier={doc.tier} set:html={html} />
+          {isHome && homeCards.length > 0 && (
+            <section class="loci-chapter-index" aria-label="Chapters">
+              <h2 class="loci-section-label">{ui.roomsKicker}</h2>
+              <div class="loci-chapter-rows">
+                {homeCards.map((room) => (
+                  <a class="loci-chapter-row" href={room.route}>
+                    <div class="loci-chapter-row-main">
+                      <strong>{room.title}</strong>
+                      <p>{room.description}</p>
+                    </div>
+                    <span class="loci-chapter-row-meta">{ui.tierShort[room.tier]} →</span>
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
 
-        {backlinks.length > 0 && (
-          <section class="loci-backlinks" aria-label="Incoming References">
-            <div class="loci-section-kicker">
-              <span>Referenced By ({backlinks.length})</span>
-              <span>Bidirectional Knowledge Graph</span>
-            </div>
-            <div class="loci-backlink-grid">
-              {backlinks.map((ref) => (
-                <a class="loci-backlink-card" href={ref.route}>
-                  <div class="loci-backlink-top">
+          {backlinks.length > 0 && (
+            <section class="loci-backlinks" aria-label="Incoming References">
+              <h2 class="loci-section-label">{ui.referencedBy}</h2>
+              <div class="loci-backlink-list">
+                {backlinks.map((ref) => (
+                  <a class="loci-backlink-row" href={ref.route}>
+                    <span>{ref.title}</span>
                     <span class="loci-backlink-sec">{ref.section}</span>
-                    <span class="loci-backlink-kind">{ref.sourceKind}</span>
-                  </div>
-                  <strong>{ref.title}</strong>
-                  {ref.description && <p>{ref.description}</p>}
-                </a>
-              ))}
-            </div>
-          </section>
-        )}
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       </main>
 
-      {headings.length >= 2 && (
-        <aside class="loci-toc" aria-label="On this page">
+      <aside class="loci-toc" transition:animate="none" aria-label={headings.length >= 2 ? ui.onThisPage : undefined}>
+        {headings.length >= 2 && (
           <div class="loci-toc-sticky">
-            <h2 class="loci-toc-heading">On This Page</h2>
+            <h2 class="loci-toc-heading">{ui.onThisPage}</h2>
             <ul class="loci-toc-list">
               {headings.map((h) => (
                 <li data-depth={h.depth}>
@@ -384,8 +508,8 @@ function compactObsoleteText(raw: string): string[] {
               ))}
             </ul>
           </div>
-        </aside>
-      )}
+        )}
+      </aside>
     </div>
 
     <script
@@ -393,109 +517,176 @@ function compactObsoleteText(raw: string): string[] {
       id="loci-wiki-payload"
       set:html={JSON.stringify(wikiIndex).replace(/</g, "\\u003c")}
     />
+    <script
+      type="application/json"
+      id="loci-toolbar-i18n"
+      set:html={JSON.stringify(ui.toolbar).replace(/</g, "\\u003c")}
+    />
 
     <script>
-      import { defineViews } from "@loci/core/client";
+      import { bindScrollySections, bindSortableTables, defineViews } from "@loci/core/client";
       import { initWikiHover, type WikiIndexPayload } from "@loci/core/wiki";
       import { fixtureRegistry, viewRegistry } from "virtual:loci";
 
+      // Register custom element & lazy loaders ONCE across all ClientRouter SPA transitions
       defineViews(viewRegistry, { fixtures: fixtureRegistry });
 
-      const wikiEl = document.getElementById("loci-wiki-payload");
-      if (wikiEl?.textContent) {
-        try {
-          initWikiHover(JSON.parse(wikiEl.textContent) as WikiIndexPayload);
-        } catch {}
-      }
+      let cleanupPage: (() => void) | undefined;
 
-      // Theme switcher
-      const themeBtn = document.getElementById("loci-theme-toggle");
-      themeBtn?.addEventListener("click", () => {
-        const root = document.documentElement;
-        const current = root.dataset.theme === "dark" ? "dark" : "light";
-        const next = current === "dark" ? "light" : "dark";
-        root.dataset.theme = next;
-        try {
-          localStorage.setItem("loci-theme", next);
-        } catch {}
-      });
+      const bootPage = () => {
+        cleanupPage?.();
+        const ac = new AbortController();
+        const { signal } = ac;
 
-      // 1-click Copy Pure .md Twin for Agent
-      document.querySelectorAll<HTMLButtonElement>(".loci-copy-md-btn").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const url = btn.dataset.twinUrl;
-          if (!url) return;
-          const original = btn.textContent;
+        // Place decision colophon cleanly right underneath H1
+        const colophon = document.querySelector<HTMLElement>("[data-colophon-slot]");
+        const h1 = document.querySelector<HTMLElement>(".doc-prose h1");
+        if (colophon && h1 && h1.nextElementSibling !== colophon) {
+          h1.insertAdjacentElement("afterend", colophon);
+        }
+
+        bindScrollySections(document);
+        bindSortableTables(document);
+
+        const wikiEl = document.getElementById("loci-wiki-payload");
+        if (wikiEl?.textContent) {
+          document.body.dataset.wikiHoverBound = "false";
+          document.querySelectorAll(".wiki-popover").forEach((el) => el.remove());
           try {
-            const res = await fetch(url);
-            const md = await res.text();
-            await navigator.clipboard.writeText(md);
-            btn.dataset.copied = "true";
-            btn.textContent = "✓ Copied Pure .md";
-          } catch {
-            btn.textContent = "Open .md Twin →";
-          }
-          window.setTimeout(() => {
-            btn.dataset.copied = "false";
-            btn.textContent = original;
-          }, 1800);
-        });
-      });
+            initWikiHover(JSON.parse(wikiEl.textContent) as WikiIndexPayload);
+          } catch {}
+        }
 
-      // Add 1-click Fullscreen Expand toggle onto <loci-view> toolbars
-      const injectExpandButtons = () => {
-        document.querySelectorAll<HTMLElement>("loci-view").forEach((view) => {
+        const toolbarI18n = (() => {
+          try {
+            return JSON.parse(document.getElementById("loci-toolbar-i18n")?.textContent ?? "{}");
+          } catch {
+            return {};
+          }
+        })();
+
+        document.getElementById("loci-theme-toggle")?.addEventListener("click", () => {
+          const root = document.documentElement;
+          const next = root.dataset.theme === "dark" ? "light" : "dark";
+          root.dataset.theme = next;
+          try {
+            localStorage.setItem("loci-theme", next);
+          } catch {}
+        }, { signal });
+
+        const humanPane = document.getElementById("loci-human-pane");
+        const agentPane = document.getElementById("loci-agent-pane");
+        const trackBtns = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-track-mode]"));
+        for (const btn of trackBtns) {
+          btn.addEventListener("click", () => {
+            const mode = btn.dataset.trackMode;
+            trackBtns.forEach((b) => (b.dataset.active = String(b === btn)));
+            if (humanPane && agentPane) {
+              humanPane.hidden = mode === "agent";
+              agentPane.hidden = mode !== "agent";
+            }
+          }, { signal });
+        }
+
+        const copyBtn = document.getElementById("loci-copy-md") as HTMLButtonElement | null;
+        const twinRaw = document.getElementById("loci-twin-raw");
+        copyBtn?.addEventListener("click", async () => {
+          if (!twinRaw) return;
+          try {
+            await navigator.clipboard.writeText(twinRaw.textContent ?? "");
+            copyBtn.dataset.copied = "true";
+            copyBtn.textContent = copyBtn.dataset.copiedLabel ?? "✓ Copied";
+            window.setTimeout(() => {
+              copyBtn.dataset.copied = "false";
+              copyBtn.textContent = copyBtn.dataset.copyLabel ?? "Copy .md";
+            }, 1500);
+          } catch {}
+        }, { signal });
+
+        const enhanceOneView = (view: HTMLElement) => {
           const toolbar = view.querySelector<HTMLElement>(":scope > [data-loci-toolbar]");
-          if (!toolbar || toolbar.querySelector("[data-loci-expand]")) return;
+          if (!toolbar || toolbar.dataset.enhanced === "true") return;
+          toolbar.dataset.enhanced = "true";
+
+          const openComp = toolbar.querySelector<HTMLElement>('[data-loci-action="open-component"]');
+          if (openComp && toolbarI18n.openComponent) openComp.textContent = toolbarI18n.openComponent;
+          const copyCtx = toolbar.querySelector<HTMLElement>('[data-loci-action="copy-context"]');
+          if (copyCtx && toolbarI18n.copyFrame) copyCtx.textContent = toolbarI18n.copyFrame;
+
+          // Group target anchors into a scrollable middle strip and shorten multi-target labels to file basenames
+          const targets = Array.from(toolbar.querySelectorAll<HTMLAnchorElement>('[data-loci-action="open-target"]'));
+          if (targets.length > 1) {
+            for (const t of targets) {
+              const full = t.getAttribute("data-loci-target") ?? t.textContent ?? "";
+              t.title = full;
+              const shortLabel = (t.textContent ?? "").split("#")[0];
+              if (shortLabel) t.textContent = shortLabel;
+            }
+          }
+          if (targets.length > 0) {
+            const strip = document.createElement("div");
+            strip.className = "loci-targets-strip";
+            targets[0].before(strip);
+            for (const t of targets) strip.appendChild(t);
+          }
+
           const expandBtn = document.createElement("button");
           expandBtn.type = "button";
           expandBtn.setAttribute("data-loci-expand", "");
-          expandBtn.textContent = "Expand";
+          expandBtn.textContent = toolbarI18n.expand ?? "Expand";
           expandBtn.addEventListener("click", () => {
             const expanded = view.dataset.expanded === "true";
             view.dataset.expanded = String(!expanded);
-            expandBtn.textContent = expanded ? "Expand" : "Close Fullscreen";
+            expandBtn.textContent = expanded
+              ? (toolbarI18n.expand ?? "Expand")
+              : (toolbarI18n.closeExpand ?? "Collapse");
             document.body.style.overflow = expanded ? "" : "hidden";
-          });
-          const copyBtn = toolbar.querySelector('[data-loci-action="copy-context"]');
-          if (copyBtn) toolbar.insertBefore(expandBtn, copyBtn);
+          }, { signal });
+          if (copyCtx) toolbar.insertBefore(expandBtn, copyCtx);
           else toolbar.appendChild(expandBtn);
-        });
-      };
-      const toolbarObserver = new MutationObserver(injectExpandButtons);
-      toolbarObserver.observe(document.body, { childList: true, subtree: true });
-      injectExpandButtons();
-      document.addEventListener("keydown", (ev) => {
-        if (ev.key !== "Escape") return;
-        document.querySelectorAll<HTMLElement>('loci-view[data-expanded="true"]').forEach((view) => {
-          view.dataset.expanded = "false";
-          const btn = view.querySelector<HTMLButtonElement>("[data-loci-expand]");
-          if (btn) btn.textContent = "Expand";
-          document.body.style.overflow = "";
-        });
-      });
+        };
 
-      // Scroll-spy for right-hand heading outline
-      const tocLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>("[data-toc-link]"));
-      if (tocLinks.length > 0 && "IntersectionObserver" in window) {
-        const linkMap = new Map(tocLinks.map((a) => [a.dataset.tocLink!, a]));
-        const spy = new IntersectionObserver(
-          (entries) => {
-            for (const entry of entries) {
-              if (!entry.isIntersecting) continue;
-              const active = linkMap.get(entry.target.id);
-              if (!active) continue;
-              tocLinks.forEach((a) => (a.dataset.active = "false"));
-              active.dataset.active = "true";
+        document.querySelectorAll<HTMLElement>("loci-view").forEach((view) => {
+          enhanceOneView(view);
+          const mo = new MutationObserver(() => enhanceOneView(view));
+          mo.observe(view, { childList: true });
+          signal.addEventListener("abort", () => mo.disconnect(), { once: true });
+        });
+
+        document.addEventListener("keydown", (ev) => {
+          if (ev.key !== "Escape") return;
+          document.querySelectorAll<HTMLElement>('loci-view[data-expanded="true"]').forEach((view) => {
+            view.dataset.expanded = "false";
+            const btn = view.querySelector<HTMLButtonElement>("[data-loci-expand]");
+            if (btn) btn.textContent = toolbarI18n.expand ?? "Expand";
+            document.body.style.overflow = "";
+          });
+        }, { signal });
+
+        const tocLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>("[data-toc-link]"));
+        if (tocLinks.length > 0) {
+          const headingEls = tocLinks
+            .map((a) => ({ link: a, el: document.getElementById(a.dataset.tocLink!) }))
+            .filter((item): item is { link: HTMLAnchorElement; el: HTMLElement } => Boolean(item.el));
+
+          const syncToc = () => {
+            let current = headingEls[0];
+            for (const item of headingEls) {
+              if (item.el.getBoundingClientRect().top <= 148) current = item;
+              else break;
             }
-          },
-          { rootMargin: "-12% 0px -72% 0px" },
-        );
-        for (const id of linkMap.keys()) {
-          const el = document.getElementById(id);
-          if (el) spy.observe(el);
+            for (const item of headingEls) {
+              item.link.dataset.active = String(item === current);
+            }
+          };
+          syncToc();
+          window.addEventListener("scroll", syncToc, { passive: true, signal });
         }
-      }
+
+        cleanupPage = () => ac.abort();
+      };
+
+      document.addEventListener("astro:page-load", bootPage);
     </script>
   </body>
 </html>

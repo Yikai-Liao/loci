@@ -5,7 +5,7 @@
 
 import { relative, resolve } from "node:path";
 import type { AstroIntegration } from "astro";
-import { isViewsPath, loadLociConfig, toPosix } from "./config.ts";
+import { isI18nPath, isViewsPath, loadLociConfig, toPosix } from "./config.ts";
 import { buildRepositoryGraph, getGraphIntegrityIssues, viewAssetFile } from "./graph.ts";
 import type { LociConfig, RepoDocGraph, ViewContract } from "./types.ts";
 
@@ -111,7 +111,7 @@ const config = ${JSON.stringify(resolved)};
 const options = { includeDrafts: ${includeDrafts}, isDev: ${isDev} };
 let graph;
 export function getGraph() {
-  if (options.isDev || !graph) graph = buildRepositoryGraph(config, options);
+  if (!graph) graph = buildRepositoryGraph(config, options);
   return graph;
 }
 export function getConfig() {
@@ -138,7 +138,8 @@ ${registries}`;
                   const path = toPosix(relative(repoRoot, resolve(file)));
                   if (path === ".." || path.startsWith("../")) return;
                   const isConfig = path === "loci.config.json" || path === "package.json";
-                  if (!isConfig && !path.endsWith(".md") && !path.endsWith(".canvas") && !isViewsPath(path, resolved)) return;
+                  if (!isConfig && !path.endsWith(".md") && !path.endsWith(".canvas")
+                    && !isViewsPath(path, resolved) && !isI18nPath(path, resolved)) return;
 
                   refreshGraph();
                   const graphs = new Set([

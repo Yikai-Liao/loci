@@ -78,6 +78,33 @@ export interface ResolvedLociPaths {
   canvases?: string;
 }
 
+/** Display and localization metadata for a configured locale. */
+export interface LocaleConfig {
+  /** Human-readable switcher label, e.g. `"English"` or `"简体中文"`. */
+  label: string;
+  /** BCP 47 HTML `lang` attribute, e.g. `"en"` or `"zh-CN"`. */
+  lang: string;
+  /** Optional localized navigation section titles keyed by canonical section name. */
+  sectionLabels?: Record<string, string>;
+}
+
+/** Multi-locale overlay configuration keeping canonical Git docs single-source. */
+export interface LociI18nConfig {
+  /** Canonical locale served at unprefixed routes (default: `"en"`). */
+  defaultLocale?: string;
+  /** Configured locales keyed by URL/directory code (e.g. `"en"`, `"zh-CN"`, `"ja"`). */
+  locales?: Record<string, { label?: string; lang?: string; sectionLabels?: Record<string, string> }>;
+  /** Repo-relative directory storing `<dir>/<locale>/<canonicalSourcePath>` overlays (default: `"docs/_i18n"`). */
+  dir?: string;
+}
+
+/** Normalized multi-locale configuration produced by `loadLociConfig`. */
+export interface ResolvedLociI18n {
+  defaultLocale: string;
+  locales: Record<string, LocaleConfig>;
+  dir: string;
+}
+
 /** Optional repository and site metadata used for source links and `/llms.txt`. */
 export interface LociSiteConfig {
   title?: string;
@@ -132,6 +159,8 @@ export interface GlossaryTerm {
   short: string;
   /** Target doc route (including optional `#anchor`) owning the authoritative definition. */
   route: string;
+  /** Optional locale code restricting this entry to matching locale documents (defaults to `site.defaultLocale`). */
+  locale?: string;
 }
 
 /**
@@ -151,6 +180,8 @@ export interface LociConfig {
   paths?: LociPathsConfig;
   /** Site & repository metadata used for links, Context Pointers, and `/llms.txt`. */
   site?: LociSiteConfig;
+  /** Optional multi-locale overlay configuration (`docs/_i18n/<locale>/...`). */
+  i18n?: LociI18nConfig;
   /** Optional explicit Astro navigation rules; derived automatically from `paths` when omitted. */
   sources?: SourceRule[];
   /** Optional glossary terms for inline Wiki hover popovers. */
@@ -168,6 +199,7 @@ export interface ResolvedLociConfig {
   repoRoot: string;
   paths: ResolvedLociPaths;
   site: ResolvedLociSite;
+  i18n: ResolvedLociI18n;
   sources?: SourceRule[];
   glossary: GlossaryTerm[];
   viewFenceNames: string[];
@@ -248,6 +280,10 @@ export interface SerializedViewContract {
 export interface DecisionRecord {
   /** Repo-relative POSIX path, e.g. `"docs/decisions/direct-submit.md"`. */
   sourcePath: string;
+  /** Locale code of this decision file (e.g. `"en"` or `"zh"`). */
+  locale?: string;
+  /** Canonical unlocalized POSIX path used to pair translated decision files. */
+  canonicalSourcePath?: string;
   /** Lifecycle state from frontmatter. */
   status: DecisionStatus;
   /** Optional originating feature branch name. */
@@ -391,7 +427,12 @@ export interface RoadmapTrack {
 /** Indexed Markdown document entry compiled by `buildRepositoryGraph`. */
 export interface DocEntry {
   sourcePath: string;
+  canonicalSourcePath: string;
   slug: string;
+  canonicalSlug: string;
+  locale: string;
+  isFallbackLocale: boolean;
+  translations: Record<string, string>;
   route: string;
   title: string;
   description: string;
@@ -452,6 +493,21 @@ export interface RenderedDoc {
   hasScrolly: boolean;
 }
 
+/** Locale-scoped slice of navigation, L1 decisions, and roadmap tracks. */
+export interface LocaleGraphProjection {
+  locale: string;
+  label: string;
+  lang: string;
+  homeRoute: string;
+  nav: {
+    reader: NavSection[];
+    builder: NavSection[];
+    drafts: NavSection[];
+  };
+  decisions: DecisionRecord[];
+  roadmap: RoadmapTrack[];
+}
+
 /** Complete compiled repository knowledge graph produced by `buildRepositoryGraph`. */
 export interface RepoDocGraph {
   includeDrafts: boolean;
@@ -470,6 +526,7 @@ export interface RepoDocGraph {
     builder: NavSection[];
     drafts: NavSection[];
   };
+  localized: Record<string, LocaleGraphProjection>;
   ownership: OwnershipRecord[];
   ownershipIssues: DiagnosticIssue[];
   backlinks: Record<string, BacklinkRef[]>;

@@ -1,5 +1,4 @@
 ---
-cover: ../_views/covers/protocol.cover.svg
 owns:
   - v0.1-protocol
   - view-fence-contract
@@ -85,8 +84,8 @@ Existing repositories can map their current directories without moving files via
 
 Interactive views, traces, prototypes, SVG diagrams, and JSON Canvas maps mount through a YAML-bodied ` ```view ` fenced code block:
 
-````markdown
-```view
+```yaml
+# ```view fenced block inside Markdown:
 id: reverb-tail-ab
 kind: audio-ab
 component: ./_views/ReverbAB.tsx
@@ -97,7 +96,6 @@ targets:
 layout: breakout
 summary: "Compares 2.4s–4.4s reverb tail on identical MIDI input, confirming the new damping coefficient eliminates high-frequency ringing."
 ```
-````
 
 ### 3.1 Schema Fields
 

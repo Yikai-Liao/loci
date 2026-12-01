@@ -1,7 +1,3 @@
----
-cover: ./docs/_views/covers/roadmap.cover.svg
----
-
 # Roadmap
 
 Priority tracks for Loci v0.1 as a repository-native Memory Palace workstation and negative-constraint engine.

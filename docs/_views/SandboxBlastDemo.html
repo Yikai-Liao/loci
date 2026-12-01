@@ -1,64 +1,136 @@
 <style>
-  /* Aggressive global selector inside opaque iframe: cannot leak to host page or toolbar */
+  * { box-sizing: border-box; }
   body {
     margin: 0;
     padding: 14px 16px;
-    font-family: ui-sans-serif, system-ui, sans-serif;
-    background: #0f172a;
-    color: #f8fafc;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+    background: #141923;
+    color: #e2e8f0;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0 12px;
+  }
+  .cell {
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: #1d2433;
+    border: 1px solid #2d3748;
+    transition: border-color 150ms ease;
+  }
+  .cell-k {
+    display: block;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #94a3b8;
+    margin-bottom: 3px;
+  }
+  .cell-v {
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK SC", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+    font-size: 12px;
+    color: #5eead4;
   }
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-top: 10px;
   }
   button {
+    font-family: inherit;
     border: 1px solid #334155;
     background: #1e293b;
     color: #f8fafc;
     border-radius: 6px;
-    padding: 6px 10px;
+    padding: 6px 11px;
     font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
   }
-  button:hover { background: #334155; }
-  button.danger { border-color: #ef4444; color: #fca5a5; }
+  button:hover { border-color: #2dd4bf; background: #263449; }
+  button.danger { border-color: #f43f5e; color: #fda4af; }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+  }
   code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 12px;
-    color: #38bdf8;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK SC", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+    font-size: 11.5px;
+    color: #93c5fd;
   }
-  .status { margin-top: 8px; font-size: 13px; color: #cbd5e1; }
+  .log {
+    margin-top: 10px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: #0f141d;
+    border: 1px solid #252f3f;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK SC", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+    font-size: 11.5px;
+    color: #cbd5e1;
+  }
 </style>
 
 <div>
-  <strong>Opaque Iframe Sandbox Probe (<code>sandbox="allow-scripts"</code>)</strong>
-  <div class="status" id="probe-status">Origin: checking...</div>
+  <div class="head">
+    <strong>Opaque Iframe Confinement Probe (<code>sandbox="allow-scripts"</code>)</strong>
+    <code id="channel-tag">MessageChannel · armed</code>
+  </div>
+  <div class="grid">
+    <div class="cell">
+      <span class="cell-k">Realm Origin</span>
+      <span class="cell-v" id="val-origin">checking...</span>
+    </div>
+    <div class="cell">
+      <span class="cell-k">Host DOM Access</span>
+      <span class="cell-v" id="val-dom">checking...</span>
+    </div>
+    <div class="cell">
+      <span class="cell-k">Published Frame</span>
+      <span class="cell-v" id="val-state">frame=0 · css=off</span>
+    </div>
+  </div>
   <div class="row">
     <button id="btn-pulse" type="button">Advance Frame (+1)</button>
-    <button id="btn-style" type="button">Inject Wild <code>*</code> CSS</button>
-    <button id="btn-crash" class="danger" type="button">Simulate Uncaught Agent Crash</button>
+    <button id="btn-style" type="button">Toggle Wild * CSS</button>
+    <button id="btn-crash" class="danger" type="button">Trigger Uncaught Agent Error</button>
   </div>
+  <div class="log" id="probe-log">Ready — click controls above, then click "Copy Frame for Agent" in the outer toolbar.</div>
 </div>
 
 <script>
   let frameCount = 0;
   let wildStyle = false;
-  const statusEl = document.getElementById("probe-status");
+  const originEl = document.getElementById("val-origin");
+  const domEl = document.getElementById("val-dom");
+  const stateEl = document.getElementById("val-state");
+  const logEl = document.getElementById("probe-log");
 
-  function sync() {
-    const originLabel = window.origin === "null" ? "null (opaque isolated)" : window.origin;
-    statusEl.textContent = `Origin: ${originLabel} | Frame: ${frameCount} | Wild CSS: ${wildStyle ? "ON" : "OFF"}`;
+  let parentDomBlocked = false;
+  try {
+    void window.parent.document.body;
+  } catch {
+    parentDomBlocked = true;
+  }
+  domEl.textContent = parentDomBlocked ? "Blocked (SecurityError)" : "Exposed";
+
+  function sync(note) {
+    originEl.textContent = window.origin === "null" ? "null (opaque)" : window.origin;
+    stateEl.textContent = `frame=${frameCount} · css=${wildStyle ? "on" : "off"}`;
+    if (note) logEl.textContent = note;
     if (window.loci) {
-      window.loci.publishState({ origin: window.origin, frameCount, wildStyle });
+      window.loci.publishState({ origin: window.origin, parentDomBlocked, frameCount, wildStyle });
     }
   }
 
   document.getElementById("btn-pulse").addEventListener("click", () => {
     frameCount += 1;
-    sync();
+    sync(`Published frame #${frameCount} over nonce-authenticated MessageChannel.`);
   });
 
   document.getElementById("btn-style").addEventListener("click", () => {
@@ -67,15 +139,16 @@
     if (wildStyle && !tag) {
       tag = document.createElement("style");
       tag.id = "wild-css";
-      tag.textContent = "a, button { outline: 2px dashed #38bdf8; }";
+      tag.textContent = "button, .cell { outline: 2px dashed #38bdf8; outline-offset: 1px; }";
       document.head.appendChild(tag);
     } else if (!wildStyle && tag) {
       tag.remove();
     }
-    sync();
+    sync(wildStyle ? "Injected global button/.cell outline inside iframe; outer host toolbar unaffected." : "Removed wild CSS rule.");
   });
 
   document.getElementById("btn-crash").addEventListener("click", () => {
+    logEl.textContent = `Threw uncaught Error at frame #${frameCount} — captured into [Loci Context Pointer].`;
     throw new Error(`Simulated agent prototype failure at frame ${frameCount}`);
   });
 
