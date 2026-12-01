@@ -537,6 +537,40 @@ test("renders Canvas cards, snapshots live zoom, and removes viewport listeners 
   }
 });
 
+test("renders directed JSON Canvas edges and labels behind node cards", async () => {
+  const host = setupHost({
+    id: "arch-map",
+    componentPath: "docs/_views/arch.canvas",
+    driverId: "json-canvas",
+    props: {
+      canvas: {
+        nodes: [
+          { id: "a", type: "file", file: "AGENTS.md", resolvedTitle: "AGENTS", resolvedRoute: "/harness/agents", x: 0, y: 0, width: 120, height: 60 },
+          { id: "b", type: "file", file: "docs/design/architecture.md", resolvedTitle: "Architecture", resolvedRoute: "/design/architecture", x: 240, y: 0, width: 140, height: 60 },
+        ],
+        edges: [
+          { id: "e1", fromNode: "a", toNode: "b", label: "governs" },
+          { id: "dangling", fromNode: "a", toNode: "missing", label: "ignored" },
+        ],
+      },
+    },
+  });
+  const restore = replaceGlobals({ document: host.ownerDocument });
+  try {
+    const handle = await hydrateViewElement(host, {}, { writeClipboard: () => {} });
+    const board = host.querySelector("[data-loci-canvas]")!;
+    expect(board.children.map((el) => el.tag)).toEqual(["defs", "g", "foreignObject", "foreignObject"]);
+    const edges = board.querySelectorAll("[data-loci-canvas-edge]");
+    expect(edges.length).toBe(1);
+    expect(edges[0].getAttribute("data-loci-canvas-edge")).toBe("e1");
+    expect(edges[0].querySelector("[data-loci-canvas-edge-path]")?.getAttribute("d")).toStartWith("M 120 30 C");
+    expect(edges[0].querySelector("[data-loci-canvas-edge-label]")?.textContent).toBe("governs");
+    await handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
 test("scrolly binding queues clicks, forwards keyboard steps, and follows intersection visibility", () => {
   let onIntersect!: IntersectionObserverCallback;
   class Observer {

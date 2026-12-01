@@ -8,7 +8,7 @@
 
 import { Context, type Effect, type Fiber, type Plugin, Service } from "@deepseek-ai/cordis";
 import { formatContextPointer } from "../pointer.ts";
-import type { CanvasNode, ContextPointerPayload, SerializedViewContract, TargetAnchor, ViewIsolation } from "../types.ts";
+import type { CanvasEdge, CanvasNode, ContextPointerPayload, SerializedViewContract, TargetAnchor, ViewIsolation } from "../types.ts";
 import { createInfiniteViewport } from "./viewport.ts";
 
 declare module "@deepseek-ai/cordis" {
@@ -211,12 +211,38 @@ function installToolbar(hostEl: HTMLElement, stage: HTMLElement, contract: Seria
   return copyBtn;
 }
 
+type CanvasSide = NonNullable<CanvasEdge["fromSide"]>;
+
+function pickCanvasSide(from: CanvasNode, to: CanvasNode, invert = false): CanvasSide {
+  const dx = (to.x + to.width / 2 - (from.x + from.width / 2)) * (invert ? -1 : 1);
+  const dy = (to.y + to.height / 2 - (from.y + from.height / 2)) * (invert ? -1 : 1);
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? "right" : "left";
+  return dy >= 0 ? "bottom" : "top";
+}
+
+function canvasSideAnchor(node: CanvasNode, side: CanvasSide): { x: number; y: number; nx: number; ny: number } {
+  switch (side) {
+    case "top":
+      return { x: node.x + node.width / 2, y: node.y, nx: 0, ny: -1 };
+    case "bottom":
+      return { x: node.x + node.width / 2, y: node.y + node.height, nx: 0, ny: 1 };
+    case "left":
+      return { x: node.x, y: node.y + node.height / 2, nx: -1, ny: 0 };
+    case "right":
+      return { x: node.x + node.width, y: node.y + node.height / 2, nx: 1, ny: 0 };
+  }
+}
+
 function mountCanvas(stage: HTMLElement, canvas: unknown, ctx: ViewMountContext): ViewController {
   const doc = stage.ownerDocument ?? document;
   const svgNS = "http://www.w3.org/2000/svg";
   const board = doc.createElementNS(svgNS, "svg");
   board.setAttribute("data-loci-canvas", "");
-  const nodes = (canvas as { nodes?: CanvasNode[] } | undefined)?.nodes ?? [];
+  const spec = canvas as { nodes?: CanvasNode[]; edges?: CanvasEdge[] } | undefined;
+  const nodes = spec?.nodes ?? [];
+  const edges = spec?.edges ?? [];
+  const renderedNodes = new Map<string, CanvasNode>();
+  const cardSlots: Element[] = [];
 
   let minX = Infinity;
   let minY = Infinity;
@@ -224,6 +250,7 @@ function mountCanvas(stage: HTMLElement, canvas: unknown, ctx: ViewMountContext)
   let maxY = -Infinity;
   for (const node of nodes) {
     if (node.type !== "file" && node.type !== "text" && node.type !== "group") continue;
+    renderedNodes.set(node.id, node);
 
     const card = doc.createElement("article");
     card.setAttribute("data-loci-canvas-node", node.type);
@@ -244,14 +271,75 @@ function mountCanvas(stage: HTMLElement, canvas: unknown, ctx: ViewMountContext)
     slot.setAttribute("width", String(node.width));
     slot.setAttribute("height", String(node.height));
     slot.appendChild(card);
-    board.appendChild(slot);
+    cardSlots.push(slot);
     minX = Math.min(minX, node.x);
     minY = Math.min(minY, node.y);
     maxX = Math.max(maxX, node.x + node.width);
     maxY = Math.max(maxY, node.y + node.height);
   }
 
-  const hasCards = board.childElementCount > 0;
+  const validEdges = edges.filter((edge) => renderedNodes.has(edge.fromNode) && renderedNodes.has(edge.toNode));
+  if (validEdges.length > 0) {
+    const markerId = `loci-arrow-${ctx.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    const defs = doc.createElementNS(svgNS, "defs");
+    const marker = doc.createElementNS(svgNS, "marker");
+    marker.setAttribute("id", markerId);
+    marker.setAttribute("viewBox", "0 0 10 10");
+    marker.setAttribute("refX", "8.5");
+    marker.setAttribute("refY", "5");
+    marker.setAttribute("markerWidth", "6");
+    marker.setAttribute("markerHeight", "6");
+    marker.setAttribute("orient", "auto-start-reverse");
+    const arrow = doc.createElementNS(svgNS, "path");
+    arrow.setAttribute("d", "M 0 1.5 L 8.5 5 L 0 8.5 z");
+    arrow.setAttribute("fill", "currentColor");
+    marker.appendChild(arrow);
+    defs.appendChild(marker);
+    board.appendChild(defs);
+
+    const edgeLayer = doc.createElementNS(svgNS, "g");
+    edgeLayer.setAttribute("data-loci-canvas-edges", "");
+    for (const edge of validEdges) {
+      const from = renderedNodes.get(edge.fromNode)!;
+      const to = renderedNodes.get(edge.toNode)!;
+      const start = canvasSideAnchor(from, edge.fromSide ?? pickCanvasSide(from, to));
+      const end = canvasSideAnchor(to, edge.toSide ?? pickCanvasSide(from, to, true));
+      const pull = Math.max(28, Math.hypot(end.x - start.x, end.y - start.y) * 0.35);
+      const c1x = start.x + start.nx * pull;
+      const c1y = start.y + start.ny * pull;
+      const c2x = end.x + end.nx * pull;
+      const c2y = end.y + end.ny * pull;
+
+      const group = doc.createElementNS(svgNS, "g");
+      group.setAttribute("data-loci-canvas-edge", edge.id);
+      const path = doc.createElementNS(svgNS, "path");
+      path.setAttribute("data-loci-canvas-edge-path", "");
+      path.setAttribute("d", `M ${start.x} ${start.y} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${end.x} ${end.y}`);
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-width", "1.5");
+      path.setAttribute("marker-end", `url(#${markerId})`);
+      group.appendChild(path);
+
+      if (edge.label) {
+        const mx = 0.125 * start.x + 0.375 * c1x + 0.375 * c2x + 0.125 * end.x;
+        const my = 0.125 * start.y + 0.375 * c1y + 0.375 * c2y + 0.125 * end.y - 6;
+        const label = doc.createElementNS(svgNS, "text");
+        label.setAttribute("data-loci-canvas-edge-label", "");
+        label.setAttribute("x", String(Math.round(mx)));
+        label.setAttribute("y", String(Math.round(my)));
+        label.setAttribute("text-anchor", "middle");
+        label.textContent = edge.label;
+        group.appendChild(label);
+      }
+      edgeLayer.appendChild(group);
+    }
+    board.appendChild(edgeLayer);
+  }
+
+  for (const slot of cardSlots) board.appendChild(slot);
+
+  const hasCards = cardSlots.length > 0;
   const width = hasCards ? Math.max(1, maxX - minX) : 1;
   const height = hasCards ? Math.max(1, maxY - minY) : 1;
   board.setAttribute("width", String(width));
