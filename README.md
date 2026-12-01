@@ -1,30 +1,29 @@
 # Loci
 
-**Git-native Memory Palace documentation, spatial canvases, and interactive project studio for human + AI teams.**
+**Repo-native, agent-agnostic visual verification workstation, negative-constraint memory, and Memory Palace engine (`@loci/core` + `loci` CLI).**
 
-Named after the *Method of Loci* (Memory Palace), Loci resolves the core tension of AI-native repositories:
+In AI-assisted development, writing code is cheap; **human comprehension during review** and **preserving rejected/deleted boundaries across stateless agent sessions** are the real bottlenecks. Loci solves both from pure Git files:
 
-- **AI agents** need pure, lean, conflict-free Markdown and open JSON files in Git—zero JSX noise, zero duplicated docs, and clean `.md` twins + `/llms.txt`.
-- **Humans** have scarce, decaying attention—they need visual landmarks, animated SVG covers, scroll-driven explanations, infinite spatial maps, and live interactive proofs rather than walls of plain text or cluttered multi-panel IDEs.
+- **Coding agents** read pure, zero-JSX Markdown contracts (` ```view `), lossless `.md` twins, `/llms.txt`, and an explicit L1 ledger (`docs/decisions/index.md`) that prevents re-introducing discarded code paths.
+- **Humans** inspect live interactive views, algorithm traces, A/B comparisons, scrollytelling stages, and JSON Canvas maps (`95% content, 5% progressive chrome`), jump straight to component or business source code, and hand exact interaction frames back to any agent via `[Loci Context Pointer]`.
 
 ## Core Principles
 
-1. **Tokens are cheap; human attention is scarce.** Never dump raw agent drafts or stacked sidebars onto a reader. Lead with one calm focal point (`95% content, 5% progressive chrome`).
-2. **Single Source of Truth in Git.** Pure `.md` files, open [JSON Canvas 1.0](https://jsoncanvas.org/) (`*.canvas`) spatial maps, and co-located standalone visual assets (`<name>.cover.svg`, `*.fig.ts`) live right beside the documents they serve.
-3. **Visual > Text, Motion > Static (Memory Palace).** Every consolidated chapter owns a distinct, standalone animated SVG cover sharing one repository-wide visual grammar—used automatically in page headers and spatial map cards.
-4. **Native everywhere, zero tech-stack lock-in.** Scrollytelling stages, JSON Canvas maps, Figma-style read-only layered SVG + motion boards, live `ROADMAP.md` Kanban boards, Three.js / WASM / Remotion / WebAudio artifacts, and isolated multi-session app simulators (`user.localhost` vs `admin.localhost`) embed natively on any page via one minimal `mount(el, ctx)` boundary.
-5. **100% Headless.** `@loci/core` ships zero CSS and zero layout lock-in; every downstream repository owns its visual identity.
-6. **Divergence → Compaction lifecycle.**
-   - **L0 Playground (`_playground/`)**: Wild, unconstrained ideation canvases & PR preview drafts (`DOCS_PREVIEW=1`), physically excluded from `main` production builds and guarded by `check-drafts` CI merge gates.
-   - **L1 Working memory**: Conflict-free concurrent proposals & observations digested periodically via `/dream`.
-   - **L2 Evergreen Memory Palace**: Distilled, single-owner (`owns: [...]`) hierarchy with auto-derived backlinks and inline Wiki hover glossary popovers.
+1. **Dual-Track Separation (Zero MDX Noise).** Keep `.md` files 100% free of UI markup. Externalize human visuals and deterministic fixtures into `_views/` and bind them via structured ` ```view ` contracts.
+2. **Explicit Negative & Obsolete Knowledge (`L0 → L1 → L2`).**
+   - **L0 Drafts (`docs/drafts/`)**: Branch-scoped prototypes and verification plans included in local dev and `DOCS_PREVIEW=1` builds, settled before merge (`loci check --merge-gate`).
+   - **L1 Decisions (`docs/decisions/`)**: Cross-session architectural choices, rejected alternatives, and **obsolete compatibility boundaries** (`docs/decisions/index.md` read first by agents).
+   - **L2 Evergreen (`docs/`)**: Stable explanations, single-owner facts (`owns: [...]`), co-located `*.cover.svg` landmarks, and maintained interactive views.
+3. **Bidirectional Traceability & Anti-Drift (`loci check`).** Views declare `targets` (`src/file.c#symbol` or `src/file.ts:L10-L40`). `loci check --base main` catches broken anchors and warns when business code changes without updating its paired Markdown, component, or fixture.
+4. **100% Headless & De-Branded.** Tracked files live in plain semantic directories (`docs/`, never `.loci/`). `@loci/core` ships zero CSS opinions and zero framework lock-in.
 
 ## Repository Layout
 
-- [`packages/core`](packages/core/) — `@loci/core`: Astro 6 headless integration, repository graph compiler (`.md`, `*.canvas`, co-located `*.cover.svg`, backlinks, `ROADMAP.md` parser, `owns` collision check, semantic `<!-- table: ... -->` & ` ```figure ` / `layout="scrolly"` compiler), `.md` twin & `/llms.txt` generators, plus zero-dep client primitives (`figure-host`, `viewport`, `wiki-hover`).
-- [`skills/loci-authoring/SKILL.md`](skills/loci-authoring/SKILL.md) — Companion Agent Skill teaching AI agents how to author Memory Palace docs, co-located visuals, scrollytelling beats, semantic tables, and `/dream` compaction.
-- [`docs/design/architecture.md`](docs/design/architecture.md) — Architectural decisions, framework selection, deployment (Cloudflare Workers Static Assets), and CI i18n strategy.
-- [`ROADMAP.md`](ROADMAP.md) — Next milestones toward a clean v0.1 release.
+- [`packages/core`](packages/core/) — `@loci/core` & `loci` CLI: protocol parser, `loci check` integrity & `git diff` anti-drift verifier, Astro 6 headless graph integration (`virtual:loci`), lossless `.md` twin & `/llms.txt` builders, and browser primitives (`view-host`, `viewport`, `wiki-hover`).
+- [`docs/design/protocol-v0.1.md`](docs/design/protocol-v0.1.md) — Formal v0.1 specification (`L0/L1/L2` role mapping, `view` schema, L1 decision format, `[Loci Context Pointer]`, and `loci check`).
+- [`docs/design/architecture.md`](docs/design/architecture.md) — Three-layer architecture and module boundaries.
+- [`docs/decisions/index.md`](docs/decisions/index.md) — Active architectural decisions and obsolete boundaries for incoming agents.
+- [`skills/loci-authoring/SKILL.md`](skills/loci-authoring/SKILL.md) — Companion skill for authoring views, L1 decisions, scrollytelling stages, and semantic tables.
 
 ## Development
 
@@ -32,4 +31,5 @@ Named after the *Method of Loci* (Memory Palace), Loci resolves the core tension
 bun install
 bun run typecheck
 bun run test
+bun run check
 ```

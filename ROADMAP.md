@@ -1,19 +1,22 @@
 # Roadmap
 
-Initial foundation extracted from the Tessera prototype. Priority order for bringing `loci` to a clean, reusable v0.1 across multiple repositories (`tessera-order`, `symusic`, `pyvec`, `minimid`, and internal apps):
+Priority tracks for Loci v0.1 as a repo-native visual verification workstation and knowledge compaction engine.
 
-## Core engine (`@loci/core`)
+## Core Engine (`@loci/core` & `loci check`)
 
-- **Clean package split & API audit:** review whether `viewport`, `wiki-hover`, and `table` directives should remain subpath exports of `@loci/core` or split into `@loci/viewport` / `@loci/workbench` once external consumers stabilize.
-- **Git-derived dates & frontmatter metadata:** derive default `created` / `updated` timestamps from Git history with optional YAML frontmatter override, plus first-class `summary` and controlled `tags`.
-- **Static search & agent endpoints:** add `/llms-full.txt` emitter, optional Pagefind static indexing hook (`astro:build:done`), and Cloudflare Workers Static Assets `Accept: text/markdown` content-negotiation template.
-- **CI templates:** ship reusable GitHub Actions workflows for `DOCS_PREVIEW=1` PR previews, `check-drafts` merge gate, production deploy, and AST-preserving (`mdast`) incremental CI i18n backed by external cache (R2 / S3 / orphan branch).
+- **Protocol v0.1 & Role Partitioning:** Zero-config `L0` (`docs/drafts`), `L1` (`docs/decisions`), `L2` (`docs`), and `views` (`docs/_views` + `**/_views/**`) discovery with `loci.config.json` / `package.json#loci` overrides.
+- **Anti-Drift & Integrity CLI (`loci check`):** Millisecond static verification for `view` contracts, `#symbol` and `:Lstart-Lend` target anchors, `git diff --base` drift warnings, L1 `decisions/index.md` sync, and `--merge-gate` draft settlement.
+- **Headless `<loci-view>` Toolbar & Frame Handoff:** Environment-aware source links (`vscode://file/...` in dev, repository blob URLs in static builds), isolated mount stage, optional `.tsx` `mountAdapter`, and 1-click `[Loci Context Pointer]` export.
+- **Zero-Registry Vite Auto-Discovery:** Automatic lazy loader generation for `view.component` and `view.fixture` inside `virtual:loci`.
 
 ## Dogfooding & Starter Kit
 
-- **Loci docs site (dogfooding):** build Loci's own Memory Palace site under `site/` demonstrating Scrollytelling, co-located animated `.cover.svg`, native JSON Canvas embedding, Tufte editorial tables, Zen-by-default `/studio`, and isolated `*.localhost` multi-session app preview.
-- **Downstream starter template:** minimal `bun create` / template repo showing how any OSS or internal project adopts `@loci/core` with its own bespoke design tokens in < 10 minutes.
+- **Self-Hosted Dogfooding Site:** Build Loci's own minimal preview shell demonstrating `view` traces, `layout: scrolly`, JSON Canvas 1.0 maps, Tufte semantic tables, and `[Loci Context Pointer]` handoff.
+- **Downstream Starter & CI Templates:** Ship reusable GitHub Actions for `loci check --base origin/main`, `loci check --merge-gate`, and `DOCS_PREVIEW=1` PR preview deployments.
 
-## Skills & Review Rules
+## Deferred (Explicitly Out of Scope for v0.1)
 
-- **Authoring & Compaction Skills:** refine `skills/loci-authoring/SKILL.md` and add a dedicated `loci-dream` compaction skill + `.agentic-review.md` prose-vs-figure semantic alignment ruleset.
+- **Custom Infinite Canvas Editor:** Continue reusing the open JSON Canvas 1.0 (`*.canvas`) ecosystem rather than building a bespoke editor.
+- **Built-in Agent Chat Sidebar:** Stay strictly agent-agnostic via `[Loci Context Pointer]` clipboard handoff.
+- **Dedicated VS Code Extension:** Rely on standard `vscode://file/...` URI jumps during v0.1 validation.
+- **Automated Audio/Video Screen-Recording Pipelines & Studio Theme Suites:** Defer until real multi-branch dogfooding exposes concrete bottlenecks.

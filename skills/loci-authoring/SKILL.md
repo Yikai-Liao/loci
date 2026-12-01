@@ -1,69 +1,81 @@
 ---
 name: loci-authoring
-description: Author and evolve Git-native Memory Palace documentation, spatial JSON Canvas maps, co-located animated SVG covers, scrollytelling stages, and semantic Markdown tables with @loci/core.
+description: Author pure-Markdown Loci v0.1 documentation, external _views components and fixtures, L1 negative-constraint decision records, scrollytelling stages, and semantic tables.
 ---
 
-# Loci Authoring & Memory Palace Skill
+# Loci v0.1 Authoring & Compaction Skill
 
-## 0. The Iron Law: Tokens Are Cheap, Human Attention Is Scarce
+## 0. Core Rules
 
-Never dump unprocessed agent drafts, stacked sidebars, or cluttered multi-panel workspaces onto a human reader.
-- Humans tolerate their *own* messy desktop because they built spatial memory for it; they have **zero tolerance** for an Agent's messy output.
-- Spend cheap LLM tokens to **digest, structure, and stage ONE clear focal point per view** (`95% breathing content, 5% progressive chrome`).
-- **Memory Palace Rule (Visual > Text, Motion > Static)**: Every consolidated L2 chapter owns a distinct, standalone animated SVG cover (`<stem>.cover.svg`) sharing one repository-wide visual grammar. Spatial maps and chapter headers lead with visual landmarks—never walls of identical text boxes.
-- **Native Everywhere**: Every capability (JSON Canvas, layered SVG motion, Roadmap board, 3D sandbox, live device simulator) embeds natively in any page via ` ```figure `—never trap visuals in a cluttered workbench silo.
+1. **Read `docs/decisions/index.md` first** before planning or writing code/docs so you never re-introduce rejected designs or deleted legacy shims.
+2. **Keep `.md` 100% pure for Agents.** Never inline JSX/TSX, HTML/CSS widgets, Mermaid blocks, or raw multi-line SVG XML inside `.md`. Place all UI code and deterministic fixtures inside `_views/` (`docs/_views/` for `L2` or `docs/drafts/<topic>/_views/` for `L0`).
+3. **Tokens are cheap; human attention is scarce.** Stage one calm focal point per view (`95% content, 5% progressive chrome`), lead `L2` chapters with standalone `<stem>.cover.svg` landmarks when appropriate, and keep scrollytelling beats to ≤ 3 sentences.
 
-## 1. Choose the Right Page Mode
+## 1. Mounting Interactive Views (` ```view `)
 
-| Page Type | Examples | Human Experience | Rules |
-|---|---|---|---|
-| **Tier A: Concept / Story** | `README`, `explain/*`, tutorials | Hook-first interactive contrast + `layout="scrolly"` pinned stage + curiosity presets | ≤ 3 sentences per beat; interactive visual above or near the fold; fold deep proofs into `<details>`. |
-| **Tier B: Guide / Design** | `design/*`, `development/*`, `guide/*` | Structured scannability + breakout SVG/interactive diagrams + semantic tables | One fact owner per claim (`owns: [...]`); concrete numbers before abstractions. |
-| **Tier C: Spec / Harness** | `semantics.md`, `CONTRIBUTING`, `AGENTS.md` | Crisp scannable spec sheet + instant Copy-for-AI | Zero theatrical friction; strict contract clarity. |
+Reference external components, SVGs, or JSON Canvas maps via a YAML ` ```view ` block:
 
-## 2. Keep `.md` Pure — Co-locate Standalone Assets
-
-Never embed JSX, inline CSS, Mermaid diagrams, or large raw SVG XML inside `.md` files, and never dump multiple SVGs into one monolithic TypeScript file.
-
-Keep every document's related visual assets **co-located right next to its `.md` file**:
-```text
-docs/explain/
-├── block-partition.md
-├── block-partition.cover.svg   # Auto-discovered Memory Palace cover (or `cover:` in frontmatter)
-└── block-partition.fig.ts      # Interactive figure module referenced via `src="./block-partition.fig.ts"`
-```
-
-### Figures & Scrollytelling
 ````markdown
-```figure src="./block-partition.fig.ts" layout="scrolly"
-summary: Four-stage adaptive pipeline comparing 76 MiB LSD scratch vs O(√n) memory.
+```view
+id: partition-trace
+kind: algorithm-trace
+component: ../_views/PartitionTrace.tsx
+fixture: ../_views/fixtures/partition-10m.json
+targets:
+  - src/sort/partition.rs#partition_blocks
+  - src/sort/scratch.rs:L24-L68
+layout: scrolly
+summary: "Four-stage adaptive partition keeps scratch memory at O(√n) (3.5 MiB vs 76 MiB LSD)."
 ```
 
-1. **Skip what the data does not need.** ...
-2. **Split large inputs in $O(\sqrt{n})$ scratch.** ...
+1. **Skip uniform prefixes** without allocating scratch buffers.
+2. **Partition in $O(\sqrt{n})$ tiles** so active buckets stay inside L2 cache.
 ````
-- `layout="scrolly"`: Automatically binds the figure to the immediately following ordered list (or `###` + ordered list) into a sticky visual stage + scrolling beats (`updateStep(index)`).
-- `src="./atlas.canvas"`: Embeds an open JSON Canvas 1.0 map natively with pan/zoom and 1-click fullscreen expand.
-- **Seamless SVG loops**: Ensure animated `stroke-dasharray` periods (e.g., `4 4` = 8 or `6 6` = 12) divide the keyframe `stroke-dashoffset` (e.g., `24`) evenly so loops never jump.
 
-### Semantic Table Control (`<!-- table: ... -->`)
-Never write raw HTML tables or inline CSS in `.md`. Place one GitHub-invisible comment directly above any GFM table:
+- Required keys: `id`, `kind`, `component`, `summary`.
+- Optional keys: `fixture`, `targets` (`path`, `path#symbol`, `path:Lstart-Lend`), `layout` (`inline | breakout | scrolly`), plus custom serializable props.
+- Components export `mount(stage, ctx)` returning optional `{ updateStep?(i), getState?(), destroy?() }` (or default-export a framework component when the host configures `mountAdapter`). Use `ctx.setState(...)` or `getState()` so **Copy Frame for Agent** emits an accurate `[Loci Context Pointer]`.
+
+## 2. Semantic Tables (`<!-- table: ... -->`)
+
+Place one GitHub-invisible directive comment immediately above a standard GFM table:
+
 ```markdown
-<!-- table: compare, highlight="Tessera", verdict -->
-<!-- table: metrics, highlight="Tessera", bars, wide, sortable, sticky-col -->
-<!-- table: cards -->
-<!-- table: compact, highlight-row="last" -->
+<!-- table: compare, highlight="Loci", verdict -->
+<!-- table: metrics, highlight="Loci", bars, wide, sortable, sticky-col -->
 ```
-- Prefer open Tufte/editorial tables (zero outer box cage, zero column color-block clutter).
 
-## 3. Evolution Lifecycle (`L0 → L1 → L2`) & Compaction (`/dream`)
+## 3. Recording L1 Decisions & Obsolete Boundaries (`docs/decisions/`)
 
-- **L0 `_playground/`**: Wide, bold, unconstrained ideation canvases, 3D demos, SVG mockups, and WIP PR preview drafts (`DOCS_PREVIEW=1`). Physically excluded from `main`; CI blocks merge until triaged.
-- **L1 `docs/working/`**: Conflict-free concurrent proposals/observations (descriptive slugs, never sequential `0001-` numbers). Digest into L2 and delete once absorbed.
-- **L2 Evergreen Memory Palace**: Distilled single-owner chapters with standalone `.cover.svg` landmarks and automatic backlinks.
+Whenever a branch rejects a candidate design or deletes a legacy code path without a compatibility shim, add a record under `docs/decisions/<slug>.md` and link it in `docs/decisions/index.md`:
 
-## 4. Alignment Checklist (`.agentic-review.md`)
+```markdown
+---
+status: active # active | superseded | obsolete
+branch: feat/topic
+affects:
+  - src/module/file.ts
+---
 
-1. Does `.md` prose + `summary` accurately match what the referenced `*.fig.ts` / `*.svg` / `*.canvas` computes and displays?
-2. Are all numbers derived from code or a shared model instead of duplicated by hand?
-3. Does the view respect human attention (zero eyebrow clutter, zero stacked chrome, clean visual anchor)?
+# Short Decision Title
+
+## 最终决定
+...
+
+## 放弃的候选方案
+...
+
+## 已作废的旧行为与兼容边界
+- State explicitly which legacy paths/formats have zero retained data and MUST NOT be shimmed back.
+```
+
+*(English equivalents `## Decision`, `## Rejected Alternatives`, `## Obsolete Behavior & Compatibility Boundaries` are equally valid.)*
+
+## 4. Pre-Merge `L0 → L1 → L2` Settlement & Verification
+
+Before merging any branch, settle every draft in `docs/drafts/<topic>/`:
+1. **Promote to L2:** Move lasting docs to `docs/` and components/fixtures to `docs/_views/`.
+2. **Compress to L1:** Delete one-off prototype UI code and record enduring boundaries in `docs/decisions/`.
+3. **Delete:** Remove pure scratch files.
+
+Always verify with `loci check --base main` (and `loci check --merge-gate` prior to merge) so zero broken anchors, unindexed decisions, or silent target drifts slip through.

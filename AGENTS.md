@@ -1,18 +1,29 @@
 # Working on Loci
 
-Loci is a headless Git-native spatial knowledge and Memory Palace documentation engine (`@loci/core`) paired with Agent authoring skills.
+Loci is a repository-native, agent-agnostic visual verification workstation and knowledge compaction engine (`@loci/core` + `loci` CLI).
 
-## Design Boundaries
+## Mandatory Agent Reading Order
 
-- **Zero CSS and zero visual opinions in `@loci/core`.** The core package compiles repository files into a typed graph, semantic HTML (`data-*` hooks), `.md` twins, and headless client primitives (`figure-host`, `viewport`, `wiki-hover`). Consuming repositories own 100% of styling and shells.
-- **Pure Markdown & open Git formats first.** Never require MDX or proprietary syntax that breaks GitHub rendering. Prefer standard Markdown, GitHub-invisible comments (`<!-- table: ... -->`), fenced ` ```figure ` blocks, and open JSON Canvas 1.0 (`*.canvas`).
-- **Co-location over central registries.** Keep each document's cover SVG (`<stem>.cover.svg`), interactive figure (`*.fig.ts`), and spatial assets right next to its `.md` file so parallel agents never collide on central registries.
-- **Deep, orthogonal primitives.** Avoid special-case flags and bloated dependencies (no Mermaid, no commercial-watermarked canvas editors like `tldraw`, no heavy framework lock-in inside figure/canvas hosts).
-- **Respect human attention.** Follow [`skills/loci-authoring/SKILL.md`](skills/loci-authoring/SKILL.md) for any example sites or documentation authored in this repo.
+Before proposing designs or writing code in this repository, read in this exact order:
 
-## Verification
+1. [`docs/decisions/index.md`](docs/decisions/index.md) — **Read first.** Establishes active architectural decisions and **obsolete/deleted constraints** that MUST NOT be reintroduced.
+2. `docs/drafts/<topic>/` (if present on the current branch) — Active `L0` branch prototypes and verification plans.
+3. [`docs/design/protocol-v0.1.md`](docs/design/protocol-v0.1.md) and [`docs/design/architecture.md`](docs/design/architecture.md) — Formal v0.1 protocol contracts and module boundaries.
+
+## Architectural Red Lines
+
+- **Keep Markdown 100% pure for Agents (Zero MDX / Zero Inline UI).** Never embed JSX/TSX, HTML/CSS widget markup, or raw multi-line SVG code inside `.md` files. Mount all interactive visuals, traces, prototypes, SVGs, and canvases via ` ```view ` YAML contract blocks pointing to external files under `_views/`.
+- **De-branded Git paths.** Never store Git-tracked docs, drafts, or memory inside `.loci/`. Tracked artifacts live in standard semantic directories (`docs/`, `docs/decisions/`, `docs/drafts/`, `docs/_views/`); `.loci/` is strictly reserved in `.gitignore` for local caches.
+- **Zero CSS & zero framework lock-in inside `@loci/core`.** Core owns protocol parsing, repository graph compilation, `loci check` anti-drift verification, headless `<loci-view>` DOM hooks (`data-loci-*`), and `.md` twins. Downstream shells own 100% of visual styling and UI framework adapters.
+- **Zero speculative legacy shims.** Follow `docs/decisions/index.md`—never add backward-compatibility aliases for retired pre-v0.1 concepts.
+- **Respect human attention.** Follow [`skills/loci-authoring/SKILL.md`](skills/loci-authoring/SKILL.md) when authoring documentation, views, or tables.
+
+## Verification Gates
+
+Run all three gates before finishing any task:
 
 ```sh
 bun run typecheck
 bun run test
+bun run check
 ```
