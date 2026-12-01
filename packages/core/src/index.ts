@@ -63,7 +63,7 @@ function loaderRegistry(
  * @throws {Error} When `configInput` is invalid or `astro:build:start` detects integrity errors with `strict: true`.
  */
 export function lociIntegration(configInput?: LociConfig): AstroIntegration {
-  const resolved = loadLociConfig(configInput?.repoRoot, configInput);
+  let resolved = loadLociConfig(configInput?.repoRoot, configInput);
   const { repoRoot } = resolved;
   let graph: RepoDocGraph | undefined;
 
@@ -75,7 +75,10 @@ export function lociIntegration(configInput?: LociConfig): AstroIntegration {
         const isPreview = process.env.DOCS_PREVIEW === "1" || process.env.DOCS_PREVIEW === "true";
         const includeDrafts = isDev || isPreview;
         const options = { includeDrafts, isDev };
-        const refreshGraph = () => (graph = buildRepositoryGraph(resolved, options));
+        const refreshGraph = () => {
+          if (isDev) resolved = loadLociConfig(configInput?.repoRoot, configInput);
+          return (graph = buildRepositoryGraph(resolved, options));
+        };
         const initial = refreshGraph();
         logger.info(`Loaded ${initial.docs.length} repository docs and ${initial.views.length} views.`);
 
@@ -87,7 +90,7 @@ export function lociIntegration(configInput?: LociConfig): AstroIntegration {
               resolveId(id) {
                 if (id === VIRTUAL_ID) return RESOLVED_VIRTUAL_ID;
               },
-              load(id, options) {
+              load(id, loadOptions) {
                 if (id !== RESOLVED_VIRTUAL_ID) return;
                 const snapshot = graph ?? refreshGraph();
                 const registries = [
@@ -100,7 +103,7 @@ export function lociIntegration(configInput?: LociConfig): AstroIntegration {
                   loaderRegistry("fixtureRegistry", snapshot, repoRoot, (view) => view.fixturePath),
                 ].join("\n");
                 // Client bundles receive only lazy loader registries; server APIs depend on Node modules.
-                if (options?.ssr === false || this.environment?.config.consumer === "client") return registries;
+                if (loadOptions?.ssr === false || this.environment?.config.consumer === "client") return registries;
 
                 return `
 import { renderDoc, renderAgentMarkdown, buildLlmsTxt, buildRepositoryGraph } from "@loci/core";
@@ -134,11 +137,19 @@ ${registries}`;
                 const onFsChange = (file: string) => {
                   const path = toPosix(relative(repoRoot, resolve(file)));
                   if (path === ".." || path.startsWith("../")) return;
-                  if (!path.endsWith(".md") && !path.endsWith(".canvas") && !isViewsPath(path, resolved)) return;
+                  const isConfig = path === "loci.config.json" || path === "package.json";
+                  if (!isConfig && !path.endsWith(".md") && !path.endsWith(".canvas") && !isViewsPath(path, resolved)) return;
 
                   refreshGraph();
-                  const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
-                  if (mod) server.moduleGraph.invalidateModule(mod);
+                  const graphs = new Set([
+                    server.moduleGraph,
+                    ...Object.values((server as unknown as { environments?: Record<string, { moduleGraph?: typeof server.moduleGraph }> }).environments ?? {})
+                      .flatMap((env) => env?.moduleGraph ? [env.moduleGraph] : []),
+                  ]);
+                  for (const mg of graphs) {
+                    const mod = mg.getModuleById(RESOLVED_VIRTUAL_ID);
+                    if (mod) mg.invalidateModule(mod);
+                  }
                   server.ws.send({ type: "full-reload" });
                 };
                 server.watcher.on("add", onFsChange);

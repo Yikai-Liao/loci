@@ -1,3 +1,11 @@
+---
+cover: ../_views/covers/protocol.cover.svg
+owns:
+  - v0.1-protocol
+  - view-fence-contract
+  - context-pointer-format
+---
+
 # Loci Protocol Specification (v0.1)
 
 Loci is a repository-native, agent-agnostic visual verification workstation and knowledge compaction protocol for AI-assisted software development.
@@ -62,6 +70,15 @@ Existing repositories can map their current directories without moving files via
 
 **Partition Invariant:** When an `l2` directory encloses `l0`, `l1`, or `views` (as default `docs/` encloses `docs/drafts`, `docs/decisions`, and `docs/_views`), traversal of `l2` automatically excludes `l0`, `l1`, `views`, and all `**/_views/**` subtrees. `l0` documents enter the site graph only in local `dev` mode or explicit PR preview builds (`DOCS_PREVIEW=1`); production builds exclude `l0`.
 
+<!-- table: compare, verdict, highlight="L2 Evergreen" -->
+
+| Memory Role | Default Path | In Production Site | Allowed on `main` | Primary Job |
+|---|---|---|---|---|
+| **L0 Drafts** | `docs/drafts/` | No | No | Branch-scoped exploration, interactive hypotheses, and PR review plans |
+| **L1 Decisions** | `docs/decisions/` | Yes | Yes | Negative guardrails, rejected designs, and retired-path boundaries |
+| **L2 Evergreen** | `docs/` | Yes | Yes | Single-owner Memory Palace chapters, covers, and maintained views |
+| **Views & Assets** | `docs/_views/` | No | Yes | Isolated UI components, `.cover.svg` landmarks, and deterministic fixtures |
+
 ---
 
 ## 3. Pure Markdown `view` Fence Contract
@@ -83,6 +100,8 @@ summary: "Compares 2.4s–4.4s reverb tail on identical MIDI input, confirming t
 ````
 
 ### 3.1 Schema Fields
+
+<!-- table: compact -->
 
 | Field | Required | Type | Semantics |
 |---|---|---|---|

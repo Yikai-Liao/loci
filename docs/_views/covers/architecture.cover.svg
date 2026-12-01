@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 176" fill="none" role="img" aria-label="Cordis Kernel and Three-Rung Stage Confinement">
+  <defs>
+    <linearGradient id="ar-bg" x1="0" y1="0" x2="720" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+    <pattern id="ar-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <style>
+    @keyframes ar-spin { to { stroke-dashoffset: -24; } }
+    @keyframes ar-glow { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+    .ar-ring { stroke-dasharray: 6 6; animation: ar-spin 3s linear infinite; }
+    .ar-core { animation: ar-glow 3s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .ar-ring, .ar-core { animation: none; } }
+  </style>
+  <rect width="720" height="176" rx="14" fill="url(#ar-bg)"/>
+  <rect width="720" height="176" rx="14" fill="url(#ar-grid)"/>
+
+  <!-- Left Host Kernel -->
+  <rect x="34" y="38" width="184" height="100" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2"/>
+  <text x="50" y="60" fill="#bae6fd" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">HOST · ctx.loci</text>
+  <text x="50" y="80" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="9.5">scanWorkspace()</text>
+  <text x="50" y="97" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="9.5">loci/check effects</text>
+  <text x="50" y="118" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="9">Zero SSG cold start</text>
+
+  <!-- Concentric Isolation Rings -->
+  <circle cx="360" cy="88" r="70" stroke="#f43f5e" stroke-opacity="0.55" stroke-width="1.4" class="ar-ring"/>
+  <circle cx="360" cy="88" r="50" stroke="#f59e0b" stroke-opacity="0.65" stroke-width="1.4"/>
+  <circle cx="360" cy="88" r="30" fill="#0f766e" fill-opacity="0.45" stroke="#2dd4bf" stroke-width="1.6" class="ar-core"/>
+  <text x="360" y="92" text-anchor="middle" fill="#ccfbf1" font-family="ui-monospace, monospace" font-size="10" font-weight="700">Fiber</text>
+
+  <path d="M 218 88 L 290 88" stroke="#38bdf8" stroke-width="1.6" class="ar-ring"/>
+  <path d="M 430 88 L 502 88" stroke="#2dd4bf" stroke-width="1.6" class="ar-ring"/>
+
+  <!-- Right Rung Legend -->
+  <rect x="502" y="32" width="184" height="112" rx="10" fill="#1e293b" stroke="#2dd4bf" stroke-opacity="0.5" stroke-width="1.2"/>
+  <text x="518" y="53" fill="#99f6e4" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">CLIENT · ctx.views</text>
+  <circle cx="523" cy="72" r="4" fill="#2dd4bf"/>
+  <text x="534" y="75" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="9.5">none · trusted SVG/Canvas</text>
+  <circle cx="523" cy="92" r="4" fill="#f59e0b"/>
+  <text x="534" y="95" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="9.5">shadow · CSS containment</text>
+  <circle cx="523" cy="112" r="4" fill="#f43f5e"/>
+  <text x="534" y="115" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="9.5">iframe · opaque null origin</text>
+  <text x="518" y="133" fill="#5eead4" font-family="ui-monospace, monospace" font-size="9">LIFO onDispose rollback</text>
+</svg>

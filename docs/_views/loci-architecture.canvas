@@ -6,60 +6,60 @@
       "id": "harness-agents",
       "type": "file",
       "file": "AGENTS.md",
-      "x": 40,
-      "y": 40,
-      "width": 250,
-      "height": 110
+      "x": 36,
+      "y": 32,
+      "width": 268,
+      "height": 128
     },
     {
       "id": "l1-index",
       "type": "file",
       "file": "docs/decisions/index.md",
-      "x": 360,
-      "y": 40,
-      "width": 270,
-      "height": 110
+      "x": 368,
+      "y": 32,
+      "width": 284,
+      "height": 128
     },
     {
       "id": "l1-cordis",
       "type": "file",
       "file": "docs/decisions/cordis-plugin-and-sandbox-kernel.md",
-      "x": 700,
-      "y": 40,
-      "width": 290,
-      "height": 110
+      "x": 716,
+      "y": 32,
+      "width": 296,
+      "height": 128
     },
     {
       "id": "l2-protocol",
       "type": "file",
       "file": "docs/design/protocol-v0.1.md",
-      "x": 180,
-      "y": 230,
-      "width": 280,
-      "height": 120
+      "x": 184,
+      "y": 236,
+      "width": 296,
+      "height": 134
     },
     {
       "id": "l2-arch",
       "type": "file",
       "file": "docs/design/architecture.md",
-      "x": 540,
-      "y": 230,
-      "width": 280,
-      "height": 120
+      "x": 556,
+      "y": 236,
+      "width": 296,
+      "height": 134
     },
     {
       "id": "roadmap",
       "type": "file",
       "file": "ROADMAP.md",
-      "x": 360,
-      "y": 410,
-      "width": 270,
-      "height": 100
+      "x": 368,
+      "y": 436,
+      "width": 284,
+      "height": 120
     }
   ],
   "edges": [
-    { "id": "e1", "fromNode": "harness-agents", "toNode": "l1-index", "label": "read first" },
-    { "id": "e2", "fromNode": "l1-index", "toNode": "l1-cordis", "label": "active boundary" },
+    { "id": "e1", "fromNode": "harness-agents", "toNode": "l1-index", "label": "1. read first" },
+    { "id": "e2", "fromNode": "l1-index", "toNode": "l1-cordis", "label": "active guardrail" },
     { "id": "e3", "fromNode": "harness-agents", "toNode": "l2-protocol", "label": "contracts" },
     { "id": "e4", "fromNode": "l2-protocol", "toNode": "l2-arch", "label": "implemented by" },
     { "id": "e5", "fromNode": "l1-cordis", "toNode": "l2-arch", "label": "governs" },

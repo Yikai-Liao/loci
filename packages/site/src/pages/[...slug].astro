@@ -19,4 +19,10 @@ const rendered = await renderDocBySlug(doc.slug);
 const backlinks = graph.backlinks[doc.slug] ?? [];
 ---
 
-<DocLayout doc={doc} html={rendered?.html ?? ""} graph={graph} backlinks={backlinks} />
+<DocLayout
+  doc={doc}
+  html={rendered?.html ?? ""}
+  headings={rendered?.headings ?? []}
+  graph={graph}
+  backlinks={backlinks}
+/>

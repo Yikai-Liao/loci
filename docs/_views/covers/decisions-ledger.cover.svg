@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 176" fill="none" role="img" aria-label="L1 Decision Ledger and Obsolete-Constraint Guardrails">
+  <defs>
+    <linearGradient id="dc-bg" x1="0" y1="0" x2="720" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1c1917"/>
+      <stop offset="60%" stop-color="#27171c"/>
+      <stop offset="100%" stop-color="#142328"/>
+    </linearGradient>
+    <pattern id="dc-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <style>
+    @keyframes dc-flow { to { stroke-dashoffset: -24; } }
+    .dc-dash { stroke-dasharray: 6 6; animation: dc-flow 2.5s linear infinite; }
+    @media (prefers-reduced-motion: reduce) { .dc-dash { animation: none; } }
+  </style>
+  <rect width="720" height="176" rx="14" fill="url(#dc-bg)"/>
+  <rect width="720" height="176" rx="14" fill="url(#dc-grid)"/>
+
+  <!-- Rejected Legacy Ghost Trajectories -->
+  <path d="M 48 56 L 308 74" stroke="#fb7185" stroke-opacity="0.7" stroke-width="1.8" class="dc-dash"/>
+  <path d="M 48 122 L 308 102" stroke="#fb7185" stroke-opacity="0.7" stroke-width="1.8" class="dc-dash"/>
+  <text x="52" y="46" fill="#fda4af" font-family="ui-monospace, monospace" font-size="9.5">retired: doc-figure / _playground</text>
+  <text x="52" y="142" fill="#fda4af" font-family="ui-monospace, monospace" font-size="9.5">retired: mountAdapter / setState</text>
+
+  <!-- Shield Barrier -->
+  <rect x="314" y="24" width="92" height="128" rx="12" fill="#291d18" stroke="#f59e0b" stroke-width="1.8"/>
+  <text x="360" y="64" text-anchor="middle" fill="#fde68a" font-family="ui-monospace, monospace" font-size="11" font-weight="700">L1 LEDGER</text>
+  <line x1="330" y1="78" x2="390" y2="78" stroke="#f59e0b" stroke-opacity="0.4"/>
+  <text x="360" y="98" text-anchor="middle" fill="#fda4af" font-family="ui-monospace, monospace" font-size="9.5">BLOCK SHIMS</text>
+  <text x="360" y="118" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace, monospace" font-size="9.5">PASS v0.1</text>
+
+  <!-- Verified Forward Path -->
+  <path d="M 406 88 L 664 88" stroke="#34d399" stroke-width="2.4" class="dc-dash"/>
+  <polygon points="668,88 658,82 658,94" fill="#34d399"/>
+  <rect x="448" y="42" width="196" height="32" rx="7" fill="#064e3b" fill-opacity="0.55" stroke="#34d399" stroke-opacity="0.5"/>
+  <text x="462" y="62" fill="#a7f3d0" font-family="ui-monospace, monospace" font-size="10">status: active · read first</text>
+  <text x="452" y="116" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="9.5">Guarded by loci check diff scan</text>
+</svg>

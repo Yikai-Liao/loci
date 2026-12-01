@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 176" fill="none" role="img" aria-label="Loci Protocol v0.1 Compaction and Anti-Drift">
+  <defs>
+    <linearGradient id="pr-bg" x1="0" y1="0" x2="720" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#0d262a"/>
+    </linearGradient>
+    <pattern id="pr-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <style>
+    @keyframes pr-flow { to { stroke-dashoffset: -24; } }
+    @keyframes pr-scan { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+    .pr-dash { stroke-dasharray: 6 6; animation: pr-flow 2.2s linear infinite; }
+    .pr-pulse { animation: pr-scan 2.8s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .pr-dash, .pr-pulse { animation: none; } }
+  </style>
+  <rect width="720" height="176" rx="14" fill="url(#pr-bg)"/>
+  <rect width="720" height="176" rx="14" fill="url(#pr-grid)"/>
+
+  <!-- L0 Drafts -->
+  <rect x="34" y="34" width="168" height="108" rx="10" fill="#1e1b4b" fill-opacity="0.65" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.2"/>
+  <text x="50" y="56" fill="#ddd6fe" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">L0 · docs/drafts/</text>
+  <text x="50" y="74" fill="#a5b4fc" font-family="sans-serif" font-size="10">Branch prototypes</text>
+  <rect x="50" y="88" width="96" height="8" rx="4" fill="#a78bfa" fill-opacity="0.35"/>
+  <rect x="50" y="104" width="128" height="8" rx="4" fill="#a78bfa" fill-opacity="0.2"/>
+  <text x="50" y="129" fill="#c4b5fd" font-family="ui-monospace, monospace" font-size="9">--merge-gate</text>
+
+  <!-- Arrow L0 -> L1 -->
+  <path d="M 202 88 L 272 88" stroke="#f59e0b" stroke-width="2" class="pr-dash"/>
+  <polygon points="272,88 264,83 264,93" fill="#f59e0b"/>
+
+  <!-- L1 Decisions -->
+  <rect x="276" y="34" width="168" height="108" rx="10" fill="#2b1c10" fill-opacity="0.72" stroke="#f59e0b" stroke-opacity="0.65" stroke-width="1.2"/>
+  <text x="292" y="56" fill="#fde68a" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">L1 · docs/decisions/</text>
+  <text x="292" y="74" fill="#fcd34d" font-family="sans-serif" font-size="10">Negative guardrails</text>
+  <rect x="292" y="88" width="132" height="18" rx="4" fill="#ef4444" fill-opacity="0.2" stroke="#f87171" stroke-opacity="0.45"/>
+  <text x="300" y="100" fill="#fecaca" font-family="ui-monospace, monospace" font-size="9">affects: retired/*</text>
+  <text x="292" y="129" fill="#fbbf24" font-family="ui-monospace, monospace" font-size="9">decision-impact</text>
+
+  <!-- Arrow L1 -> L2 -->
+  <path d="M 444 88 L 514 88" stroke="#2dd4bf" stroke-width="2" class="pr-dash"/>
+  <polygon points="514,88 506,83 506,93" fill="#2dd4bf"/>
+
+  <!-- L2 Evergreen -->
+  <rect x="518" y="34" width="168" height="108" rx="10" fill="#0d2d2a" fill-opacity="0.78" stroke="#2dd4bf" stroke-opacity="0.7" stroke-width="1.2"/>
+  <text x="534" y="56" fill="#99f6e4" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">L2 · docs/ + _views/</text>
+  <text x="534" y="74" fill="#5eead4" font-family="sans-serif" font-size="10">Evergreen + fixtures</text>
+  <circle cx="542" cy="97" r="5" fill="#2dd4bf" class="pr-pulse"/>
+  <text x="554" y="101" fill="#ccfbf1" font-family="ui-monospace, monospace" font-size="9.5">file.ts#symbol:L18</text>
+  <text x="534" y="129" fill="#2dd4bf" font-family="ui-monospace, monospace" font-size="9">target-drift verified</text>
+</svg>

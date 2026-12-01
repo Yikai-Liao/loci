@@ -16,4 +16,11 @@ const rendered = await renderDocBySlug(entry.slug);
 const backlinks = graph.backlinks[entry.slug] ?? [];
 ---
 
-<DocLayout doc={entry} html={rendered?.html ?? ""} graph={graph} backlinks={backlinks} />
+<DocLayout
+  doc={entry}
+  html={rendered?.html ?? ""}
+  headings={rendered?.headings ?? []}
+  graph={graph}
+  backlinks={backlinks}
+  isHome={true}
+/>

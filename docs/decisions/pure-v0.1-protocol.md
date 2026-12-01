@@ -1,6 +1,7 @@
 ---
 status: active
 branch: main
+cover: ../_views/covers/decisions-ledger.cover.svg
 affects:
   - packages/core/src
   - skills/loci-authoring

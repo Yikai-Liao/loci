@@ -1,19 +1,28 @@
 ---
 name: loci-authoring
-description: Author pure-Markdown Loci v0.1 documentation, external _views components and fixtures, L1 negative-constraint decision records, scrollytelling stages, and semantic tables.
+description: Author and evolve Memory Palace chapters, animated SVG covers, pure Markdown view contracts, L1 decision records, scrollytelling stages, and semantic Tufte tables with @loci/core.
 ---
 
-# Loci v0.1 Authoring & Compaction Skill
+# Loci Authoring & Memory Palace Skill
 
-## 0. Core Rules
+## 0. The Iron Law: Tokens Are Cheap, Human Attention Is Scarce
 
-1. **Read `docs/decisions/index.md` first** before planning or writing code/docs so you never re-introduce rejected designs or deleted legacy shims.
-2. **Keep `.md` 100% pure for Agents.** Never inline JSX/TSX, HTML/CSS widgets, Mermaid blocks, or raw multi-line SVG XML inside `.md`. Place all UI code and deterministic fixtures inside `_views/` (`docs/_views/` for `L2` or `docs/drafts/<topic>/_views/` for `L0`).
-3. **Tokens are cheap; human attention is scarce.** Stage one primary focal point per view (`95% content, 5% progressive chrome`), lead `L2` chapters with standalone `<stem>.cover.svg` landmarks when appropriate, and keep scrollytelling beats to ≤ 3 sentences.
+1. **Coax the Human Reader In (`95% Breathing Content, 5% Progressive Chrome`).** Humans arrive cold with scarce attention. Never dump monochrome walls of text or cluttered multi-panel sidebars onto a reader. Spend LLM tokens to stage **one calm visual focal point per screen**: animated `.cover.svg` chapter landmarks, interactive proofs near the fold, scrollytelling beats (`<= 3` sentences per step), and Tufte comparison tables.
+2. **Keep `.md` 100% Pure for Agents.** Never inline JSX/TSX, HTML/CSS widgets, Mermaid blocks, or raw multi-line SVG XML inside `.md`. Place all UI code, `.cover.svg` landmarks, and deterministic fixtures inside `_views/` (`docs/_views/` for `L2` or `docs/drafts/<topic>/_views/` for `L0`).
+3. **De-branded Semantic Paths.** Never create Git-tracked files inside `.loci/`. Use standard repository paths (`docs/`, `docs/decisions/`, `docs/drafts/`, `docs/_views/`).
+4. **Always Read `docs/decisions/index.md` First.** Respect active `L1` decisions and never reintroduce retired paths or legacy shims.
 
-## 1. Mounting Interactive Views (` ```view `)
+## 1. Choose the Right Page Mode
 
-Reference external components, SVGs, or JSON Canvas maps via a YAML ` ```view ` block:
+| Page Mode | Examples | Human Experience | Authoring Rules |
+|---|---|---|---|
+| **Tier A: Concept / Entry** | `README.md`, tutorials | Interactive contrast stage near the fold + animated `.cover.svg` + comparison table | Hook curiosity within 5 seconds; show concrete interactive controls before abstract prose. |
+| **Tier B: Design / Mechanism** | `docs/design/*`, guides | Spatial `*.canvas` map + `layout: scrolly` trace + Tufte verdict/metric tables | One canonical owner per fact (`owns: [...]`); seamless SVG `stroke-dasharray` loops. |
+| **Tier C: Ledger / Harness** | `docs/decisions/*`, `AGENTS.md` | Crisp status badges, governed `affects` chips, and red-line boundaries | Keep `.md` ultra-compact within configured `budgets`; zero theatrical filler. |
+
+## 2. Authoring `view` Contracts & Visual Landmarks
+
+Bind chapters to standalone animated covers via frontmatter (`cover: ../_views/covers/<topic>.cover.svg`), and mount interactive proofs via ` ```view `:
 
 ````markdown
 ```view
@@ -22,60 +31,38 @@ kind: algorithm-trace
 component: ../_views/PartitionTrace.tsx
 fixture: ../_views/fixtures/partition-10m.json
 targets:
-  - src/sort/partition.rs#partition_blocks
-  - src/sort/scratch.rs:L24-L68
+  - src/sort/partition.ts#radixPartition
+  - src/sort/scratch.ts:L14-L52
 layout: scrolly
-summary: "Four-stage adaptive partition keeps scratch memory at O(√n) (3.5 MiB vs 76 MiB LSD)."
+isolation: shadow
+summary: "Four-stage radix partition trace confirming O(sqrt(n)) scratch allocation without buffer reallocation."
 ```
 
-1. **Skip uniform prefixes** without allocating scratch buffers.
-2. **Partition in $O(\sqrt{n})$ tiles** so active buckets stay inside L2 cache.
+1. **Skip uniform prefixes** when the high byte matches across the sample.
+2. **Scatter into cache-local buckets** within `scratch.ts:L14-L52`.
 ````
 
-- Required keys: `id`, `kind`, `component`, `summary`.
-- Optional keys: `fixture`, `targets` (`path`, `path#symbol`, `path:Lstart-Lend`), `layout` (`inline | breakout | scrolly`), `isolation` (`none | shadow | iframe`), plus custom JSON-serializable props.
-- Components export `mount(stage, ctx)` (registering timers, listeners, or audio/GL handles immediately via `ctx.onDispose` / `ctx.effect` / `ctx.signal`) returning optional `{ updateStep?(i), snapshot?(), destroy?() }`, or register a `ViewFrameworkAdapter` on `ctx.views`. Use `isolation: "shadow"` or `"iframe"` when prototyping aggressive styles or untrusted HTML/scripts, and implement `snapshot()` so **Copy Frame for Agent** emits an accurate `[Loci Context Pointer]`.
+- Use `isolation: shadow` when a component injects `<style>` tags so styles never bleed into host prose.
+- Use `isolation: iframe` (default for `.html`) for untrusted or experimental agent prototypes (`sandbox="allow-scripts"`).
+- Export live interaction state from `mount(el, ctx)` via `{ snapshot: () => ({ ... }) }` so **Copy Frame for Agent** produces a rich `[Loci Context Pointer]`.
 
-## 2. Semantic Tables (`<!-- table: ... -->`)
+## 3. Semantic Tufte Tables (`<!-- table: ... -->`)
 
-Place one GitHub-invisible directive comment immediately above a standard GFM table:
-
-```markdown
-<!-- table: compare, highlight="Loci", verdict -->
-<!-- table: metrics, highlight="Loci", bars, wide, sortable, sticky-col -->
-```
-
-## 3. Recording L1 Decisions & Obsolete Boundaries (`docs/decisions/`)
-
-Whenever a branch rejects a candidate design or deletes a legacy code path without a compatibility shim, add a record under `docs/decisions/<slug>.md` and link it in `docs/decisions/index.md`:
+Place one GitHub-invisible directive comment directly above any GFM table (stripped automatically from Agent `.md` twins):
 
 ```markdown
----
-status: active # active | superseded | obsolete
-branch: feat/topic
-affects:
-  - src/module/file.ts
----
-
-# Short Decision Title
-
-## 最终决定
-...
-
-## 放弃的候选方案
-...
-
-## 已作废的旧行为与兼容边界
-- State which legacy paths or formats have no retained data and MUST NOT be shimmed back.
+<!-- table: compare, verdict, highlight="Loci Dual-Track" -->
+<!-- table: metrics, bars, sortable, sticky-col, wide -->
+<!-- table: compact, highlight-row="last" -->
 ```
 
-*(English equivalents `## Decision`, `## Rejected Alternatives`, `## Obsolete Behavior & Compatibility Boundaries` are equally valid.)*
+## 4. Authoring `L1` Decisions (`docs/decisions/<slug>.md`)
 
-## 4. Pre-Merge `L0 → L1 → L2` Settlement & Verification
+Every `L1` decision record requires frontmatter (`status: active | superseded | obsolete`, `affects: [...]`, optional `branch` and `cover`) and three canonical `H2` sections (`Decision` / `Rejected Alternatives` / `Obsolete Behavior & Compatibility Boundaries`, or Chinese equivalents), with every `active` decision linked from `docs/decisions/index.md`.
 
-Before merging any branch, settle every draft in `docs/drafts/<topic>/`:
-1. **Promote to L2:** Move lasting docs to `docs/` and components/fixtures to `docs/_views/`.
-2. **Compress to L1:** Delete one-off prototype UI code and record enduring boundaries in `docs/decisions/`.
-3. **Delete:** Remove scratch files that introduce no lasting decisions or documentation.
+## 5. Pre-Merge `L0 → L1 → L2` Settlement
 
-Always verify with `loci check --base main` (and `loci check --merge-gate` prior to merge) to catch broken anchors, unindexed decisions, and target drift.
+Before merging to `main`, settle every `docs/drafts/<topic>/` directory and run `loci check --merge-gate`:
+1. **Promote to L2:** Move evergreen docs to `docs/` and components/covers/fixtures to `docs/_views/`.
+2. **Compress to L1:** Delete one-off prototype UI code and capture rejected alternatives + obsolete boundaries in `docs/decisions/`.
+3. **Delete:** Remove temporary scratch drafts cleanly.

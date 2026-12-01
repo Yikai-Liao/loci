@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 176" fill="none" role="img" aria-label="Loci Dual-Track Memory Palace">
+  <defs>
+    <linearGradient id="lp-bg" x1="0" y1="0" x2="720" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="52%" stop-color="#132238"/>
+      <stop offset="100%" stop-color="#0f292e"/>
+    </linearGradient>
+    <linearGradient id="lp-beam" x1="250" y1="88" x2="470" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <pattern id="lp-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" stroke="#ffffff" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <style>
+    @keyframes lp-flow { to { stroke-dashoffset: -24; } }
+    @keyframes lp-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+    .lp-dash { stroke-dasharray: 6 6; animation: lp-flow 2.4s linear infinite; }
+    .lp-glow { animation: lp-pulse 3.2s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .lp-dash, .lp-glow { animation: none; } }
+  </style>
+  <rect width="720" height="176" rx="14" fill="url(#lp-bg)"/>
+  <rect width="720" height="176" rx="14" fill="url(#lp-grid)"/>
+
+  <!-- Human Visual Stage (Left Chamber) -->
+  <rect x="28" y="24" width="242" height="128" rx="10" fill="#0f1f36" stroke="#2dd4bf" stroke-opacity="0.45" stroke-width="1.2"/>
+  <circle cx="46" cy="41" r="4" fill="#2dd4bf"/>
+  <text x="58" y="45" fill="#99f6e4" font-family="ui-monospace, monospace" font-size="10" letter-spacing="0.08em">HUMAN STAGE · 95% CONTENT</text>
+  <path d="M 48 116 Q 78 66, 108 98 T 168 82 T 246 92" stroke="#2dd4bf" stroke-width="2.2" fill="none"/>
+  <path d="M 48 124 Q 84 94, 118 112 T 182 104 T 246 114" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="1.5" fill="none"/>
+  <circle cx="108" cy="98" r="4.5" fill="#14b8a6" class="lp-glow"/>
+  <circle cx="168" cy="82" r="4.5" fill="#f59e0b" class="lp-glow"/>
+  <rect x="48" y="132" width="84" height="10" rx="5" fill="#14b8a6" fill-opacity="0.22"/>
+  <rect x="140" y="132" width="106" height="10" rx="5" fill="#ffffff" fill-opacity="0.08"/>
+
+  <!-- Central Prism Bridge -->
+  <path d="M 270 72 C 318 72, 326 88, 360 88 C 394 88, 402 72, 450 72" stroke="url(#lp-beam)" stroke-width="2" class="lp-dash"/>
+  <path d="M 450 106 C 402 106, 394 88, 360 88 C 326 88, 318 106, 270 106" stroke="#f59e0b" stroke-opacity="0.75" stroke-width="1.6" class="lp-dash"/>
+  <polygon points="360,54 390,88 360,122 330,88" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+  <circle cx="360" cy="88" r="7" fill="#f59e0b" class="lp-glow"/>
+  <text x="360" y="142" text-anchor="middle" fill="#fcd34d" font-family="ui-monospace, monospace" font-size="9.5" letter-spacing="0.06em">CONTEXT POINTER</text>
+
+  <!-- Agent Pure Contract (Right Chamber) -->
+  <rect x="450" y="24" width="242" height="128" rx="10" fill="#131b2e" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1.2"/>
+  <circle cx="468" cy="41" r="4" fill="#818cf8"/>
+  <text x="480" y="45" fill="#c7d2fe" font-family="ui-monospace, monospace" font-size="10" letter-spacing="0.08em">AGENT .MD TWIN · ZERO JSX</text>
+  <rect x="468" y="60" width="66" height="8" rx="4" fill="#818cf8" fill-opacity="0.45"/>
+  <rect x="468" y="76" width="174" height="7" rx="3.5" fill="#e2e8f0" fill-opacity="0.24"/>
+  <rect x="468" y="90" width="148" height="7" rx="3.5" fill="#2dd4bf" fill-opacity="0.34"/>
+  <rect x="468" y="104" width="196" height="7" rx="3.5" fill="#e2e8f0" fill-opacity="0.2"/>
+  <rect x="468" y="122" width="122" height="16" rx="4" fill="#f43f5e" fill-opacity="0.18" stroke="#fb7185" stroke-opacity="0.45"/>
+  <text x="476" y="133" fill="#fda4af" font-family="ui-monospace, monospace" font-size="9">L1: no-legacy-shims</text>
+</svg>

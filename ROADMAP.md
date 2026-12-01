@@ -1,17 +1,21 @@
+---
+cover: ./docs/_views/covers/roadmap.cover.svg
+---
+
 # Roadmap
 
-Priority tracks for Loci v0.1 as a repo-native visual verification workstation and knowledge compaction engine.
+Priority tracks for Loci v0.1 as a repository-native Memory Palace workstation and negative-constraint engine.
 
 ## Core Engine (`@loci/core` & `loci check`)
 
-- **Protocol v0.1 & Role Partitioning:** Zero-config `L0` (`docs/drafts`), `L1` (`docs/decisions`), `L2` (`docs`), and `views` (`docs/_views` + `**/_views/**`) discovery with `loci.config.json` / `package.json#loci` overrides.
-- **Anti-Drift & Integrity CLI (`loci check`):** Static verification (decoupled from Astro/Shiki startup) for `view` contracts, `#symbol` and `:Lstart-Lend` target anchors, `git diff` drift warnings (`--base`), L1 `decisions/index.md` sync, and `--merge-gate` draft settlement.
-- **Headless `<loci-view>` Toolbar & Frame Handoff:** Environment-aware source links (`vscode://file/...` in dev, repository blob URLs in static builds), isolated mount stage, optional `.tsx` `mountAdapter`, and one-click `[Loci Context Pointer]` export.
-- **Zero-Registry Vite Auto-Discovery:** Automatic lazy loader generation for `view.component` and `view.fixture` inside `virtual:loci`.
+- **Protocol v0.1 & Role Partitioning:** Zero-config `L0` (`docs/drafts`), `L1` (`docs/decisions`), `L2` (`docs`), and `views` (`docs/_views` + `**/_views/**`) discovery governed by [protocol-v0.1.md](docs/design/protocol-v0.1.md).
+- **Cordis Host & Anti-Drift CLI (`loci check`):** Fast static verification (`ctx.loci`) for `view` contracts, `#symbol` and `:Lstart-Lend` target anchors, `git merge-base` Target Drift warnings, standing-doc budgets, and `--merge-gate` draft settlement.
+- **Cordis Client & Three-Rung Confinement (`<loci-view>`):** Per-mount `Fiber` rollback (`ctx.views`), `none | shadow | iframe` (`sandbox="allow-scripts"`) stage isolation, `ViewFrameworkAdapter` registration, and one-click `[Loci Context Pointer]` export in [architecture.md](docs/design/architecture.md).
+- **Memory Palace Landmarks & Wiki Popovers:** Co-located animated `.cover.svg` chapter landmarks, Tufte semantic tables (`<!-- table: ... -->`), JSON Canvas 1.0 pan/zoom maps, and inline glossary/link hover cards.
 
 ## Dogfooding & Starter Kit
 
-- **Self-Hosted Dogfooding Site:** Minimal preview shell demonstrating `view` traces, `layout: scrolly`, JSON Canvas 1.0 maps, Tufte semantic tables, and `[Loci Context Pointer]` handoff.
+- **Self-Hosted Memory Palace Workstation:** Live projection (`packages/site/`) of Loci's own chapters, interactive traces, L1 red-line decision cards, and lossless `.md` twins.
 - **Downstream Starter & CI Templates:** Reusable GitHub Actions for `loci check --base origin/main`, `loci check --merge-gate`, and `DOCS_PREVIEW=1` PR preview deployments.
 
 ## Deferred (Out of Scope for v0.1)
@@ -19,4 +23,4 @@ Priority tracks for Loci v0.1 as a repo-native visual verification workstation a
 - **Custom Infinite Canvas Editor:** Reuse the open JSON Canvas 1.0 (`*.canvas`) ecosystem rather than building a bespoke editor.
 - **Built-in Agent Chat Sidebar:** Stay agent-agnostic via `[Loci Context Pointer]` clipboard handoff.
 - **Dedicated VS Code Extension:** Rely on standard `vscode://file/...` URI jumps during v0.1 validation.
-- **Automated Audio/Video Screen-Recording Pipelines & Studio Theme Suites:** Defer until multi-branch dogfooding surfaces concrete bottlenecks.
+- **Automated Audio/Video Recording Pipelines:** Defer until multi-branch dogfooding surfaces concrete bottlenecks.

@@ -1,35 +1,59 @@
+---
+cover: ./docs/_views/covers/palace-hero.cover.svg
+---
+
 # Loci
 
-**Repo-native, agent-agnostic visual verification workstation, negative-constraint memory, and Memory Palace engine (`@loci/core` + `loci` CLI).**
+**Tokens are cheap; human attention is scarce.** Loci is a repository-native, agent-agnostic Memory Palace workstation and negative-constraint engine (`@loci/core` + `loci` CLI).
 
-In AI-assisted development, **human comprehension during review** and **preserving rejected or deleted boundaries across stateless agent sessions** are the primary bottlenecks. Loci addresses both from Git-tracked files:
+In AI-assisted software engineering, writing code is no longer the bottleneck—**coaxing cold human reviewers into rapid, high-confidence comprehension** and **preventing stateless coding agents from resurrecting deleted legacy designs** are. Loci resolves both from plain Git-tracked files:
 
-- **Coding agents** read noise-free Markdown contracts (` ```view `), lossless `.md` twins, `/llms.txt`, and an L1 decision ledger (`docs/decisions/index.md`) that prevents re-introducing discarded code paths.
-- **Humans** inspect interactive views, algorithm traces, A/B comparisons, scrollytelling stages, and JSON Canvas maps (`95% content, 5% progressive chrome`), jump directly to component or business source code, and hand exact interaction frames back to any agent via `[Loci Context Pointer]`.
+```view
+id: dual-track-lens
+kind: interactive
+component: ./docs/_views/DualTrackInspector.ts
+targets:
+  - packages/core/src/markdown.ts#renderAgentMarkdown
+  - packages/core/src/pointer.ts#formatContextPointer
+isolation: shadow
+summary: "Interactive dual-track proof comparing the live human verification stage, the zero-JSX Agent Markdown Twin, and the [Loci Context Pointer] handoff."
+```
+
+<!-- table: compare, verdict, highlight="Loci Dual-Track" -->
+
+| Capability | Plain Markdown | MDX / Docs Portals | Loci Dual-Track |
+|---|---|---|---|
+| Noise-free `.md` for coding agents | Yes | No | Yes |
+| Live interactive traces, canvases & sandboxes | No | Yes | Yes |
+| Animated Memory Palace `.cover.svg` landmarks | No | No | Yes |
+| Git `merge-base` Target Drift verification | No | No | Yes |
+| Explicit `L1` negative & obsolete-shim ledger | No | No | Yes |
+| One-click `[Loci Context Pointer]` frame handoff | No | No | Yes |
 
 ## Core Principles
 
-1. **Dual-Track Separation (Zero MDX Noise).** Keep `.md` files free of UI markup. Externalize human visuals and deterministic fixtures into `_views/` and bind them via structured ` ```view ` contracts.
-2. **Explicit Negative & Obsolete Knowledge (`L0 → L1 → L2`).**
-   - **L0 Drafts (`docs/drafts/`)**: Branch-scoped prototypes and verification plans included in local dev and `DOCS_PREVIEW=1` builds, settled before merge (`loci check --merge-gate`).
-   - **L1 Decisions (`docs/decisions/`)**: Cross-session architectural choices, rejected alternatives, and **obsolete compatibility boundaries** (`docs/decisions/index.md` read first by agents).
-   - **L2 Evergreen (`docs/`)**: Stable explanations, single-owner facts (`owns: [...]`), co-located `*.cover.svg` landmarks, and maintained interactive views.
-3. **Bidirectional Traceability & Anti-Drift (`loci check`).** Views declare `targets` (`src/file.c#symbol` or `src/file.ts:L10-L40`). `loci check --base main` catches broken anchors and warns when business code changes without updating its paired Markdown, component, or fixture.
-4. **Headless & De-Branded.** Tracked files live in plain semantic directories (`docs/`, never `.loci/`). `@loci/core` ships zero CSS opinions and no framework lock-in.
+1. **Reward Human Attention (`95% Content, 5% Progressive Chrome`).** Lead every chapter with animated visual landmarks (`*.cover.svg`), interactive proofs, scrollytelling stages, Tufte comparison tables, and inline Wiki hover cards rather than monochrome walls of text.
+2. **Dual-Track Separation (Zero MDX Noise).** Keep `.md` prose pure for agents. Externalize human UI code, SVG covers, and deterministic fixtures into `_views/`, bound via structured ` ```view ` contracts and mirrored as lossless Markdown Twins.
+3. **Explicit Negative & Obsolete Knowledge (`L0 → L1 → L2`).**
+   - **L0 Drafts (`docs/drafts/`)**: Branch-scoped prototypes and verification plans included in local `dev` and `DOCS_PREVIEW=1` builds, settled before merge (`loci check --merge-gate`).
+   - **L1 Decisions (`docs/decisions/`)**: Cross-session architectural choices, rejected alternatives, and **obsolete compatibility boundaries** ([`docs/decisions/index.md`](docs/decisions/index.md) read first by agents).
+   - **L2 Evergreen (`docs/`)**: Distilled single-owner chapters (`owns: [...]`) with visual covers, backlinks, and maintained views.
+4. **Bidirectional Traceability & Anti-Drift (`loci check`).** Views declare `targets` (`src/file.c#symbol` or `src/file.ts:L10-L40`). `loci check --base main` flags broken anchors and warns on Target Drift when business code changes without updating its paired doc, view, or fixture.
 
-## Repository Layout
+## Repository Map
 
-- [`packages/core`](packages/core/) — `@loci/core` & `loci` CLI: protocol parser, `loci check` integrity & `git diff` anti-drift verifier, Astro 6 headless graph integration (`virtual:loci`), lossless `.md` twin & `/llms.txt` builders, and browser primitives (`view-host`, `viewport`, `wiki-hover`).
-- [`docs/design/protocol-v0.1.md`](docs/design/protocol-v0.1.md) — Formal v0.1 specification (`L0/L1/L2` role mapping, `view` schema, L1 decision format, `[Loci Context Pointer]`, and `loci check`).
-- [`docs/design/architecture.md`](docs/design/architecture.md) — Three-layer architecture and module boundaries.
-- [`docs/decisions/index.md`](docs/decisions/index.md) — Active architectural decisions and obsolete boundaries for incoming agents.
-- [`skills/loci-authoring/SKILL.md`](skills/loci-authoring/SKILL.md) — Companion skill for authoring views, L1 decisions, scrollytelling stages, and semantic tables.
+- [`docs/design/protocol-v0.1.md`](docs/design/protocol-v0.1.md) — Formal v0.1 specification (`L0/L1/L2` roles, `view` schema, L1 decision format, Context Pointer, and interactive anti-drift trace).
+- [`docs/design/architecture.md`](docs/design/architecture.md) — Cordis dual-runtime kernel, JSON Canvas architecture map, and three-rung sandbox confinement probe.
+- [`docs/decisions/index.md`](docs/decisions/index.md) — Active L1 architectural decisions and red-line boundaries against retired shims.
+- [`ROADMAP.md`](ROADMAP.md) — Active engine tracks, self-hosting milestones, and explicit v0.1 non-goals.
+- [`skills/loci-authoring/SKILL.md`](skills/loci-authoring/SKILL.md) — Authoring skill for Memory Palace covers, interactive views, Tufte tables, and L1 compaction.
 
-## Development
+## Quick Verification
 
 ```sh
 bun install
 bun run typecheck
 bun run test
 bun run check
+bun run dev
 ```

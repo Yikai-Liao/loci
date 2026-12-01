@@ -1,7 +1,7 @@
 {
   "site": {
     "title": "Loci",
-    "description": "Repo-native, agent-agnostic visual verification workstation and knowledge compaction engine",
+    "description": "Repo-native, agent-agnostic Memory Palace workstation and negative-constraint engine",
     "repositoryUrl": "https://github.com/Yikai-Liao/loci",
     "defaultBranch": "main"
   },
@@ -14,5 +14,35 @@
       "maxLines": 80,
       "maxWords": 550
     }
-  }
+  },
+  "glossary": [
+    {
+      "term": "Context Pointer",
+      "aliases": ["Loci Context Pointer"],
+      "short": "Plain-text clipboard payload pairing repo SHA, owning doc, view ID, targets, and live interaction frame state for any coding agent.",
+      "route": "/design/protocol-v0.1#61-loci-context-pointer-format"
+    },
+    {
+      "term": "Target Drift",
+      "aliases": ["target-drift"],
+      "short": "Static git merge-base warning raised when business source code under a view's targets changes without updating the paired doc, view, or fixture.",
+      "route": "/design/protocol-v0.1#7-static-verification--anti-drift-cli-loci-check"
+    },
+    {
+      "term": "Cordis",
+      "short": "Dependency-injection and reversible Fiber effect kernel (@deepseek-ai/cordis) powering ctx.loci host checks and per-view client unmounts.",
+      "route": "/decisions/cordis-plugin-and-sandbox-kernel"
+    },
+    {
+      "term": "Markdown Twin",
+      "aliases": [".md twins", ".md twin"],
+      "short": "Zero-UI-noise Markdown endpoint emitted alongside every HTML page so coding agents read pure contracts without JSX or HTML clutter.",
+      "route": "/design/protocol-v0.1#33-agent-markdown-twins"
+    },
+    {
+      "term": "JSON Canvas",
+      "short": "Open spatial canvas file format (*.canvas) rendered natively by Loci with pan/zoom navigation, file-node cards, and automatic backlinks.",
+      "route": "/design/architecture#1-core-thesis"
+    }
+  ]
 }

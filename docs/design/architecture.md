@@ -1,3 +1,10 @@
+---
+cover: ../_views/covers/architecture.cover.svg
+owns:
+  - cordis-dual-kernel
+  - three-rung-stage-isolation
+---
+
 # Loci Architecture & Module Boundaries
 
 ## 1. Core Thesis
@@ -48,6 +55,14 @@ summary: "Spatial JSON Canvas 1.0 map linking Loci's agent harness, L1 decision 
   - Confines untrusted or experimental prototypes via `isolation: "shadow"` (`ShadowRoot` CSS containment) or `isolation: "iframe"` (`<iframe sandbox="allow-scripts" referrerpolicy="no-referrer">` + nonce-bound `MessageChannel`), while keeping `<div data-loci-toolbar>` outside the stage and capturing live `snapshot()` state or runtime errors into `[Loci Context Pointer]`.
 - **`client/viewport.ts` (`@loci/core/viewport`):** 60–120fps pan/zoom viewport for JSON Canvas 1.0 maps and layered SVG boards.
 - **`client/wiki-hover.ts` (`@loci/core/wiki`):** Floating glossary definition and internal page preview popovers.
+
+<!-- table: compare, verdict, highlight="iframe" -->
+
+| Isolation Rung | Default For | Blocks Rogue CSS Bleed | Isolates `window` & Origin | Protects Host Toolbar | Captures Crash in Pointer |
+|---|---|---|---|---|---|
+| `none` | `.svg`, `.canvas`, trusted `.ts` | No | No | Yes | Yes |
+| `shadow` | Scoped DOM & widget traces | Yes | No | Yes | Yes |
+| `iframe` | `.html` & untrusted agent prototypes | Yes | Yes | Yes | Yes |
 
 ```view
 id: sandbox-blast-demo

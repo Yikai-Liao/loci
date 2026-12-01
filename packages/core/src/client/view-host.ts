@@ -255,11 +255,24 @@ function mountCanvas(stage: HTMLElement, canvas: unknown, ctx: ViewMountContext)
     const card = doc.createElement("article");
     card.setAttribute("data-loci-canvas-node", node.type);
     card.setAttribute("data-loci-canvas-node-id", node.id);
+    if (node.resolvedTier) card.setAttribute("data-loci-tier", node.resolvedTier);
     if (node.type === "file" && node.resolvedRoute) {
+      if (node.resolvedTier) {
+        const tierBadge = doc.createElement("span");
+        tierBadge.setAttribute("data-loci-canvas-tier", "");
+        tierBadge.textContent = node.resolvedTier.toUpperCase();
+        card.appendChild(tierBadge);
+      }
       const link = doc.createElement("a");
       link.setAttribute("href", node.resolvedRoute);
       link.textContent = node.resolvedTitle ?? node.file ?? "";
       card.appendChild(link);
+      if (node.resolvedDescription) {
+        const desc = doc.createElement("p");
+        desc.setAttribute("data-loci-canvas-desc", "");
+        desc.textContent = node.resolvedDescription;
+        card.appendChild(desc);
+      }
     } else {
       card.textContent = node.text ?? node.label ?? node.resolvedTitle ?? node.file ?? "";
     }

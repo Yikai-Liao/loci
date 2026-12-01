@@ -1,3 +1,7 @@
+---
+cover: ./docs/_views/covers/agents-harness.cover.svg
+---
+
 # Working on Loci
 
 Loci is a repository-native, agent-agnostic visual verification workstation and knowledge compaction engine (`@loci/core` + `loci` CLI).

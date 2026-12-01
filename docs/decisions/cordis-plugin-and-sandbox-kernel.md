@@ -1,6 +1,7 @@
 ---
 status: active
 branch: main
+cover: ../_views/covers/decisions-ledger.cover.svg
 affects:
   - packages/core/src/kernel.ts
   - packages/core/src/client/view-host.ts
