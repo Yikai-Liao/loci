@@ -7,8 +7,9 @@ import {
   DIRECTIVE_VOCABULARY,
   DIRECTIVE_BY_NAME,
   generateSkillReferenceMarkdown,
-  generateSiteReferenceBody,
 } from '../src/vocabulary.js';
+import { generateSiteReferenceBody } from '../src/reference.js';
+import { parseDoc } from '../src/doc-model.js';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.resolve(PKG_ROOT, '../..');
@@ -62,6 +63,12 @@ describe('vocabulary', () => {
       'utf8',
     );
     expect(extractReferenceBlock(compMd)).toBe(generateSiteReferenceBody().trim());
+
+    const parsed = parseDoc(compMd, { id: 'guides/components' });
+    expect(parsed.decisions).toEqual([]);
+    expect(parsed.asks).toEqual([]);
+    expect(parsed.files).toEqual([]);
+    expect(parsed.embeds).toEqual([]);
   });
 
   it('ships valid YAML GitHub workflow template', async () => {

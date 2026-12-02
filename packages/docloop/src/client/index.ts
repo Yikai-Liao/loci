@@ -693,7 +693,7 @@ class DocloopMermaidElement extends HTMLElement {
         toolbar.className = 'docloop-mermaid__toolbar';
         const toggle = document.createElement('button');
         toggle.type = 'button';
-        toggle.className = 'docloop-btn';
+        toggle.className = 'docloop-mermaid__toggle';
         toggle.textContent = labels.sourceToggle;
         toggle.addEventListener('click', () => {
           const showing = sourceEl.style.display === 'block';
@@ -720,6 +720,36 @@ function getMarkdownSelectionQuote(): string {
   return text.slice(0, 400);
 }
 
+function getHeadingDepth(el: Element): number | null {
+  if (/^H[1-6]$/.test(el.tagName)) return Number(el.tagName.slice(1));
+  if (el.classList.contains('sl-heading-wrapper')) {
+    const h = el.querySelector('h1, h2, h3, h4, h5, h6');
+    if (h) return Number(h.tagName.slice(1));
+  }
+  return null;
+}
+
+function findHeadingSectionEnd(wrapper: Element, depth: number): Element {
+  let last: Element = wrapper;
+  let cur = wrapper.nextElementSibling;
+  while (cur) {
+    if (cur.classList.contains('pagination-links') || cur.tagName === 'FOOTER') {
+      break;
+    }
+    if (cur.classList.contains('docloop-threads')) {
+      cur = cur.nextElementSibling;
+      continue;
+    }
+    const nextDepth = getHeadingDepth(cur);
+    if (nextDepth !== null && nextDepth <= depth) {
+      break;
+    }
+    last = cur;
+    cur = cur.nextElementSibling;
+  }
+  return last;
+}
+
 function attachAnchorCommentControls(store: FeedbackStore): void {
   const labels = buildLabels(isEnLocale(store.pageData.locale));
   const contentRoot = document.querySelector('.sl-markdown-content');
@@ -728,15 +758,18 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
   const anchorTargets: Array<{
     anchor: string;
     buttonHost: Element;
-    threadMountAfter: Element;
+    marginMountAfter: Element;
+    inlineMountAfter: Element;
   }> = [];
 
   for (const heading of Array.from(contentRoot.querySelectorAll<HTMLElement>('h2[id], h3[id]'))) {
     const wrapper = heading.closest('.sl-heading-wrapper') ?? heading;
+    const depth = Number(heading.tagName.slice(1)) || 2;
     anchorTargets.push({
       anchor: heading.id,
       buttonHost: wrapper,
-      threadMountAfter: wrapper,
+      marginMountAfter: wrapper,
+      inlineMountAfter: findHeadingSectionEnd(wrapper, depth),
     });
   }
 
@@ -744,12 +777,17 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
     contentRoot.querySelectorAll<HTMLElement>('[data-docloop="decision"][id]'),
   )) {
     const head = dec.querySelector('.docloop-decision__head') ?? dec;
+    const bodyMount = dec.querySelector('.docloop-decision__body') ?? dec;
     anchorTargets.push({
       anchor: dec.id,
       buttonHost: head,
-      threadMountAfter: dec.querySelector('.docloop-decision__body') ?? dec,
+      marginMountAfter: dec.parentElement === contentRoot ? dec : bodyMount,
+      inlineMountAfter: dec.parentElement === contentRoot ? dec : bodyMount,
     });
   }
+
+  const mqMobileNotes = window.matchMedia('(max-width: 77.999rem)');
+  const placeContainers: Array<() => void> = [];
 
   for (const target of anchorTargets) {
     if (target.buttonHost.querySelector(`.docloop-anchor-trigger[data-anchor="${CSS.escape(target.anchor)}"]`)) {
@@ -766,7 +804,15 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
     const threadsContainer = document.createElement('div');
     threadsContainer.className = 'docloop-threads';
     threadsContainer.dataset.anchorThreads = target.anchor;
-    target.threadMountAfter.insertAdjacentElement('afterend', threadsContainer);
+
+    const place = () => {
+      const mountTarget = mqMobileNotes.matches ? target.inlineMountAfter : target.marginMountAfter;
+      if (mountTarget.nextElementSibling !== threadsContainer) {
+        mountTarget.insertAdjacentElement('afterend', threadsContainer);
+      }
+    };
+    place();
+    placeContainers.push(place);
 
     let composer: HTMLElement | null = null;
 
@@ -851,7 +897,7 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
 
       actions.append(copyBtn, cancelBtn, statusSpan);
       composer.appendChild(actions);
-      threadsContainer.insertAdjacentElement('beforebegin', composer);
+      target.marginMountAfter.insertAdjacentElement('afterend', composer);
       ta.focus();
     });
 
@@ -861,41 +907,52 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
       trigger.dataset.hasComments = String(list.length > 0);
       trigger.dataset.hasOpen = String(openCount > 0);
       trigger.textContent =
-        list.length > 0 ? `${labels.commentBtn} (${list.length})` : labels.commentBtn;
+        openCount > 0 ? `${labels.commentBtn} (${openCount})` : labels.commentBtn;
       renderThreadNodes(threadsContainer, list, labels);
     };
     sync();
     store.subscribe(sync);
   }
+
+  if (placeContainers.length > 0) {
+    mqMobileNotes.addEventListener('change', () => {
+      for (const fn of placeContainers) fn();
+    });
+  }
 }
 
 function attachReviewPanel(store: FeedbackStore): void {
   if (!store.pageData.docId) return;
-  const existing = document.querySelector('.docloop-panel-fab');
+  const existing = document.querySelector('.docloop-panel-drawer');
   if (existing) return;
 
-  const labels = buildLabels(isEnLocale(store.pageData.locale));
-  const fab = document.createElement('button');
-  fab.type = 'button';
-  fab.className = 'docloop-panel-fab';
-
   const banner = document.querySelector('.sl-banner');
-  let bannerTrigger: HTMLButtonElement | null = null;
-  if (banner) {
-    bannerTrigger = document.createElement('button');
-    bannerTrigger.type = 'button';
-    bannerTrigger.className = 'docloop-banner-trigger';
-    bannerTrigger.addEventListener('click', () => {
-      drawer.hidden = false;
-    });
-    banner.appendChild(document.createTextNode(' '));
-    banner.appendChild(bannerTrigger);
-  }
+  if (!banner) return;
+
+  const labels = buildLabels(isEnLocale(store.pageData.locale));
 
   const drawer = document.createElement('aside');
   drawer.className = 'docloop-panel-drawer';
   drawer.hidden = true;
   drawer.setAttribute('aria-label', labels.panelTitle);
+
+  const bannerTrigger = document.createElement('button');
+  bannerTrigger.type = 'button';
+  bannerTrigger.className = 'docloop-banner-trigger';
+
+  const setDrawerOpen = (open: boolean) => {
+    drawer.hidden = !open;
+    document.body.classList.toggle('docloop-drawer-open', open);
+    if (!open) {
+      bannerTrigger.focus();
+    }
+  };
+
+  bannerTrigger.addEventListener('click', () => {
+    setDrawerOpen(drawer.hidden);
+  });
+  banner.appendChild(document.createTextNode(' '));
+  banner.appendChild(bannerTrigger);
 
   const head = document.createElement('header');
   head.className = 'docloop-panel-drawer__head';
@@ -906,7 +963,7 @@ function attachReviewPanel(store: FeedbackStore): void {
   closeBtn.className = 'docloop-btn';
   closeBtn.textContent = '×';
   closeBtn.addEventListener('click', () => {
-    drawer.hidden = true;
+    setDrawerOpen(false);
   });
   head.append(title, closeBtn);
 
@@ -955,27 +1012,19 @@ function attachReviewPanel(store: FeedbackStore): void {
   }
 
   drawer.append(head, filterBar, body, foot);
-  document.body.append(fab, drawer);
-
-  fab.addEventListener('click', () => {
-    drawer.hidden = !drawer.hidden;
-  });
+  document.body.appendChild(drawer);
 
   const onKeyDown = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape' && !drawer.hidden) {
-      drawer.hidden = true;
-      fab.focus();
+      setDrawerOpen(false);
     }
   };
   document.addEventListener('keydown', onKeyDown);
 
   const renderPanel = () => {
     const pending = store.threads.filter((t) => t.status === 'open');
-    fab.dataset.pending = String(pending.length > 0);
-    fab.textContent = labels.panelBtn(pending.length);
-    if (bannerTrigger) {
-      bannerTrigger.textContent = labels.panelBtn(pending.length);
-    }
+    bannerTrigger.dataset.pending = String(pending.length > 0);
+    bannerTrigger.textContent = labels.panelBtn(pending.length);
     copyAllBtn.disabled = pending.length === 0;
 
     pendingFilterBtn.className = showAll ? 'docloop-btn' : 'docloop-btn docloop-btn--primary';
@@ -1001,7 +1050,7 @@ function attachReviewPanel(store: FeedbackStore): void {
       anchorLink.textContent = `#${t.anchor}`;
       anchorLink.addEventListener('click', () => {
         if (window.innerWidth <= 720) {
-          drawer.hidden = true;
+          setDrawerOpen(false);
         }
       });
       meta.appendChild(anchorLink);

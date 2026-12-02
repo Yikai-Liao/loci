@@ -18,11 +18,14 @@ code:
 ## 同步链路
 
 ```mermaid
-flowchart TD
-  PR[1. PR Review 评论] --> Action[2. docloop sync-pr 拉取]
-  Action --> Log[3. 追加到 .docloop/feedback/*.jsonl]
-  Log --> Agent[4. Agent feedback & resolve]
+flowchart LR
+  PR["1. PR Review 评论"] --> Action["2. docloop sync-pr 拉取"]
+  Action --> Log["3. 追加到 .docloop/feedback/*.jsonl"]
+  Log --> Agent["4. feedback & resolve"]
+  class Log key
 ```
+
+<p class="docloop-diagram-note">↑ 关键沉淀点：PR 评审只追加写入 JSONL 事件流，不改写原始 <code>.md</code> 文档正文。</p>
 
 ## 方案对比
 

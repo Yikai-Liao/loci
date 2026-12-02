@@ -1,5 +1,5 @@
 ---
-title: 系统架构与核心决策（D1–D7）
+title: 系统架构与核心决策（D1⁠–⁠D7）
 description: docloop 自身的模块边界、数据流与 7 项基础架构决策记录。
 status: stable
 kind: architecture

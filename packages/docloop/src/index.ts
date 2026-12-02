@@ -10,8 +10,8 @@ export {
   DIRECTIVE_BY_NAME,
   MERMAID_SPEC,
   generateSkillReferenceMarkdown,
-  generateSiteReferenceBody,
 } from './vocabulary.js';
+export { generateSiteReferenceBody, renderReferenceExampleHtml } from './reference.js';
 export type { DirectiveSpec, DirectiveAttrSpec, DirectiveKind } from './vocabulary.js';
 
 export { remarkDocloop, satteriDocloopPlugin, buildDirectiveElement, buildMermaidElement } from './remark.js';

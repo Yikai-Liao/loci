@@ -12,7 +12,7 @@ sidebar:
 
 <!-- GENERATED FROM packages/docloop/src/vocabulary.ts — DO NOT EDIT MANUALLY -->
 
-下面每一节均直接从 `src/vocabulary.ts` 自动生成：左侧/上方为 Agent 直接读写的原始 Markdown，紧接着是站点渲染后的实际效果。
+下面每一节均直接从 `src/vocabulary.ts` 自动生成：上方为 Agent 直接读写的原始 Markdown，紧接着是经同一 `remarkDocloop` 管线预渲染后的组件效果。
 
 ## `tldr`
 
@@ -30,11 +30,11 @@ sidebar:
 
 **渲染效果：**
 
-:::tldr
-**结论**：采用单仓 Markdown + remark 指令作为唯一事实源。
-**需决策**：确认目录生命周期划分（`#lifecycle`）。
-**代价**：团队需遵守 `docloop check` 门禁。
-:::
+<div class="docloop-example-preview">
+<section class="docloop-block docloop-tldr" data-docloop="tldr"><header class="docloop-block__head docloop-tldr__head"><span class="docloop-eyebrow">TL;DR</span><span class="docloop-tldr__title">结论与待决</span></header><div class="docloop-tldr__body"><p><strong>结论</strong>：采用单仓 Markdown + remark 指令作为唯一事实源。
+<strong>需决策</strong>：确认目录生命周期划分（<code>#lifecycle</code>）。
+<strong>代价</strong>：团队需遵守 <code>docloop check</code> 门禁。</p></div></section>
+</div>
 
 ## `ask`
 
@@ -52,7 +52,10 @@ sidebar:
 **渲染效果：**
 
 <div class="docloop-example-preview">
-<docloop-ask class="docloop-block docloop-ask" data-docloop="ask" data-ask-id="example-feedback-format" data-question="反馈存储采用哪种格式？" id="example-feedback-format"><header class="docloop-block__head docloop-ask__head"><span class="docloop-eyebrow">→ 需要拍板 · #example-feedback-format</span><p class="docloop-ask__question">反馈存储采用哪种格式？</p></header><div class="docloop-ask__body"><ul><li>(推荐) 每篇文档一个 append-only JSONL — 与正文解耦，Git diff 冲突极少</li><li>直接写回 Markdown 注释 — 易污染正文且并发修改冲突大</li></ul></div></docloop-ask>
+<docloop-ask class="docloop-block docloop-ask" data-docloop="ask" data-ask-id="feedback-format" data-question="反馈存储采用哪种格式？" id="feedback-format"><header class="docloop-block__head docloop-ask__head"><span class="docloop-eyebrow">→ 需要拍板 · #feedback-format</span><p class="docloop-ask__question">反馈存储采用哪种格式？</p></header><div class="docloop-ask__body"><ul>
+<li>(推荐) 每篇文档一个 append-only JSONL — 与正文解耦，Git diff 冲突极少</li>
+<li>直接写回 Markdown 注释 — 易污染正文且并发修改冲突大</li>
+</ul></div></docloop-ask>
 </div>
 
 ## `options`
@@ -74,14 +77,9 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 
 **渲染效果：**
 
-::::options
-:::option[Markdown + 指令]{chosen}
-Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
-:::
-:::option[MDX + 导出脚本]
-组件自由度高，但易出现 Agent 版与站点版漂移。
-:::
-::::
+<div class="docloop-example-preview">
+<div class="docloop-block docloop-options" data-docloop="options"><section class="docloop-option docloop-option--chosen" data-docloop="option" data-chosen="true"><header class="docloop-option__head"><span class="docloop-option__title">Markdown + 指令</span><span class="docloop-badge docloop-badge--chosen">★ 选定</span></header><div class="docloop-option__body"><p>Agent 直接读写 <code>.md</code>，站点自动渲染交互组件，零同步漂移。</p></div></section><section class="docloop-option" data-docloop="option" data-chosen="false"><header class="docloop-option__head"><span class="docloop-option__title">MDX + 导出脚本</span></header><div class="docloop-option__body"><p>组件自由度高，但易出现 Agent 版与站点版漂移。</p></div></section></div>
+</div>
 
 ## `option`
 
@@ -97,9 +95,9 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 
 **渲染效果：**
 
-:::option[方案 A]{chosen}
-明确收益、前提条件与放弃的替代品。
-:::
+<div class="docloop-example-preview">
+<section class="docloop-option docloop-option--chosen" data-docloop="option" data-chosen="true"><header class="docloop-option__head"><span class="docloop-option__title">方案 A</span><span class="docloop-badge docloop-badge--chosen">★ 选定</span></header><div class="docloop-option__body"><p>明确收益、前提条件与放弃的替代品。</p></div></section>
+</div>
 
 ## `decision`
 
@@ -115,9 +113,9 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 
 **渲染效果：**
 
-:::decision[D1：单仓 Markdown 指令为唯一事实源]{#example-d1 status=accepted}
-所有设计草稿与稳定文档均直接以 `.md` 存在，Agent 读取源码即可获得完整决策上下文。
-:::
+<div class="docloop-example-preview">
+<section class="docloop-block docloop-decision docloop-decision--accepted" data-docloop="decision" data-decision-id="example-d1" data-status="accepted" id="example-d1"><header class="docloop-block__head docloop-decision__head"><span class="docloop-decision__stamp docloop-decision__stamp--accepted" data-status="accepted">已采纳</span><span class="docloop-decision__id">#example-d1</span><p class="docloop-decision__title">D1：单仓 Markdown 指令为唯一事实源</p></header><div class="docloop-decision__body"><p>所有设计草稿与稳定文档均直接以 <code>.md</code> 存在，Agent 读取源码即可获得完整决策上下文。</p></div></section>
+</div>
 
 ## `risk`
 
@@ -133,9 +131,9 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 
 **渲染效果：**
 
-:::risk[大幅改写标题会导致锚点漂移]
-若修改了带有历史评论的标题文字，原有反馈会标记为 orphaned（仍可见，不会丢失），需在评审台核对。
-:::
+<div class="docloop-example-preview">
+<aside class="docloop-block docloop-risk" data-docloop="risk"><header class="docloop-block__head docloop-risk__head"><span class="docloop-eyebrow">⚠ 风险与代价</span><span class="docloop-risk__title">大幅改写标题会导致锚点漂移</span></header><div class="docloop-risk__body"><p>若修改了带有历史评论的标题文字，原有反馈会标记为 orphaned（仍可见，不会丢失），需在评审台核对。</p></div></aside>
+</div>
 
 ## `embed`
 
@@ -149,7 +147,9 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 
 **渲染效果：**
 
-::embed[docloop 反馈折叠与静态回退交互画布]{src="/embeds/example/demo.html" height=360}
+<div class="docloop-example-preview">
+<docloop-embed class="docloop-block docloop-embed" data-docloop="embed" data-src="/embeds/example/demo.html" data-height="360" data-summary="docloop 反馈折叠与静态回退交互画布"><div class="docloop-embed__bar"><span class="docloop-eyebrow">INTERACTIVE</span><span class="docloop-embed__summary">docloop 反馈折叠与静态回退交互画布</span><a class="docloop-embed__open" href="/embeds/example/demo.html" target="_blank" rel="noopener noreferrer" title="在新标签页打开">↗</a></div><iframe class="docloop-embed__frame" src="/embeds/example/demo.html" title="docloop 反馈折叠与静态回退交互画布" height="360" sandbox="allow-scripts" style="height:360px"></iframe></docloop-embed>
+</div>
 
 ## `files`
 
@@ -166,10 +166,9 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 
 **渲染效果：**
 
-:::files
-- `packages/docloop/src/vocabulary.ts` — 指令词汇表唯一权威
-- `packages/docloop/src/check.ts` — 文档校验与 legacy 清理门禁
-:::
+<div class="docloop-example-preview">
+<section class="docloop-block docloop-files" data-docloop="files"><header class="docloop-block__head docloop-files__head"><span class="docloop-eyebrow">FILES</span><span class="docloop-files__title">关联代码地图</span></header><div class="docloop-files__body"><ul class="docloop-files__list"><li class="docloop-files__item"><span class="docloop-files__path"><code class="docloop-files__path-code">packages/docloop/src/vocabulary.ts</code></span><span class="docloop-files__sep" aria-hidden="true"> — </span><span class="docloop-files__role">指令词汇表唯一权威</span></li><li class="docloop-files__item"><span class="docloop-files__path"><code class="docloop-files__path-code">packages/docloop/src/check.ts</code></span><span class="docloop-files__sep" aria-hidden="true"> — </span><span class="docloop-files__role">文档校验与 legacy 清理门禁</span></li></ul></div></section>
+</div>
 
 ## `mermaid`
 
@@ -186,9 +185,9 @@ flowchart LR
 
 **渲染效果：**
 
-```mermaid
-flowchart LR
-  Draft --> Aligned --> Stable
-```
+<div class="docloop-example-preview">
+<docloop-mermaid class="docloop-block docloop-mermaid" data-docloop="mermaid"><div class="docloop-mermaid__stage" aria-live="polite"></div><pre class="docloop-mermaid__source">flowchart LR
+  Draft --&gt; Aligned --&gt; Stable</pre></docloop-mermaid>
+</div>
 
 <!-- DOCLOOP:REFERENCE:END -->

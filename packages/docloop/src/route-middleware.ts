@@ -85,23 +85,27 @@ function applyBadges(
       const pendingSuffix = docMeta.pendingCount > 0 ? ` · ${docMeta.pendingCount}` : '';
       if (docMeta.status === 'draft') {
         entry.badge = {
-          text: `${isEn ? 'Draft' : '草稿'}${pendingSuffix}`,
+          text: docMeta.pendingCount > 0 ? String(docMeta.pendingCount) : isEn ? 'draft' : '草稿',
           variant: 'caution',
+          class: 'docloop-sb-badge docloop-sb-badge--draft',
         };
       } else if (docMeta.status === 'aligned') {
         entry.badge = {
           text: `${isEn ? 'Aligned' : '已对齐'}${pendingSuffix}`,
           variant: 'tip',
+          class: 'docloop-sb-badge docloop-sb-badge--aligned',
         };
       } else if (docMeta.status === 'superseded') {
         entry.badge = {
           text: isEn ? 'Superseded' : '已替代',
           variant: 'note',
+          class: 'docloop-sb-badge docloop-sb-badge--superseded',
         };
       } else if (docMeta.pendingCount > 0) {
         entry.badge = {
           text: String(docMeta.pendingCount),
           variant: 'caution',
+          class: 'docloop-sb-badge',
         };
       }
     }
@@ -124,6 +128,15 @@ export const onRequest = defineRouteMiddleware((context) => {
 
   const docId = docIdFromFilePath(route.entry.filePath, route.entry.id);
   const currentDoc = docsById.get(docId);
+
+  const isDraftOrAligned = Boolean(
+    currentDoc &&
+      (currentDoc.isDraftDir || currentDoc.status === 'draft' || currentDoc.status === 'aligned'),
+  );
+  const hasAnyNotes = Boolean(currentDoc && currentDoc.threads.length > 0);
+  if (isDraftOrAligned || hasAnyNotes) {
+    route.toc = undefined;
+  }
 
   if (currentDoc && !route.entry.data.banner) {
     const dashboardHref = snapshot.dashboardRoute || '/docloop/';

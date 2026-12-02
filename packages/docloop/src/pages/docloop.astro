@@ -29,6 +29,7 @@ const decisionHrefById = new Map(
     .filter((d) => d.id && d.id !== '(missing-id)')
     .map((d) => [d.id, `${docHref(d.doc)}#${encodeURIComponent(d.id)}`]),
 );
+const hasSupersedes = decisions.some((d) => Boolean(d.supersedes));
 
 function statusBadgeText(status: string): string {
   if (isEn) return status;
@@ -211,31 +212,33 @@ function decisionStatusText(status: string): string {
             <th>ID</th>
             <th>{isEn ? 'Decision' : '决策'}</th>
             <th>{isEn ? 'Status' : '状态'}</th>
-            <th>{isEn ? 'Supersedes' : '替代'}</th>
+            {hasSupersedes && <th>{isEn ? 'Supersedes' : '替代'}</th>}
             <th>{isEn ? 'Document' : '所在文档'}</th>
           </tr>
         </thead>
         <tbody>
           {decisions.map((d) => (
             <tr>
-              <td><code>#{d.id}</code></td>
+              <td class="docloop-desk-id"><code>#{d.id}</code></td>
               <td><a href={`${docHref(d.doc)}#${encodeURIComponent(d.id)}`}>{d.title}</a></td>
               <td>
                 <span class={`docloop-decision__stamp docloop-decision__stamp--${d.status}`}>
                   {decisionStatusText(d.status)}
                 </span>
               </td>
-              <td>
-                {d.supersedes ? (
-                  decisionHrefById.has(d.supersedes) ? (
-                    <a href={decisionHrefById.get(d.supersedes)}><code>#{d.supersedes}</code></a>
+              {hasSupersedes && (
+                <td>
+                  {d.supersedes ? (
+                    decisionHrefById.has(d.supersedes) ? (
+                      <a href={decisionHrefById.get(d.supersedes)}><code>#{d.supersedes}</code></a>
+                    ) : (
+                      <code>#{d.supersedes}</code>
+                    )
                   ) : (
-                    <code>#{d.supersedes}</code>
-                  )
-                ) : (
-                  '—'
-                )}
-              </td>
+                    '—'
+                  )}
+                </td>
+              )}
               <td><a href={docHref(d.doc)}>{d.doc}</a></td>
             </tr>
           ))}

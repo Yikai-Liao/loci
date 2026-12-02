@@ -31,6 +31,23 @@
   background: var(--dl-sticky-mint);
 }
 
+:root[data-theme='dark'] .dl-sticky {
+  border-color: var(--dl-warn);
+}
+
+:root[data-theme='dark'] .dl-sticky--mint {
+  border-color: var(--dl-pen-green);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .dl-sticky {
+    border-color: var(--dl-warn);
+  }
+  :root:not([data-theme='light']) .dl-sticky--mint {
+    border-color: var(--dl-pen-green);
+  }
+}
+
 .dl-mark {
   background: linear-gradient(100deg, transparent 0%, var(--dl-highlighter) 3%, var(--dl-highlighter) 97%, transparent 100%);
   color: inherit;

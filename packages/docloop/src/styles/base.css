@@ -43,11 +43,18 @@
   cursor: pointer;
 }
 
-.sl-heading-wrapper {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.6rem;
+.sl-markdown-content .sl-heading-wrapper {
+  display: block;
+}
+
+.sl-markdown-content .sl-heading-wrapper:has(> h2),
+.sl-markdown-content > h2 {
+  margin-top: 2.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.sl-markdown-content > .sl-heading-wrapper:first-child {
+  margin-top: 0;
 }
 
 main {
@@ -151,14 +158,11 @@ docloop-ask.docloop-ask {
   display: flex;
   align-items: flex-start;
   gap: 0.65rem;
-  padding: 0.58rem 0.6rem;
-  border-bottom: 1px solid var(--dl-border);
+  padding: 0.58rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: var(--dl-radius-sm);
   cursor: pointer;
-  transition: background-color 120ms ease;
-}
-
-.docloop-ask__option:last-child {
-  border-bottom: 0;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .docloop-ask__option:hover {
@@ -166,18 +170,19 @@ docloop-ask.docloop-ask {
 }
 
 .docloop-ask__option:has(input:checked) {
-  background: var(--dl-highlighter);
+  background: var(--dl-accent-soft);
+  border-color: var(--dl-accent);
   border-radius: var(--dl-radius-sm);
 }
 
 .docloop-ask__option:has(input:focus-visible) {
-  outline: 2px solid var(--dl-danger);
-  outline-offset: 2px;
+  outline: 2px solid var(--dl-accent);
+  outline-offset: 1px;
 }
 
 .docloop-ask__option input {
   margin-top: 0.32rem;
-  accent-color: var(--dl-danger);
+  accent-color: var(--dl-accent);
   flex-shrink: 0;
 }
 
@@ -216,8 +221,9 @@ docloop-ask.docloop-ask {
 
 .docloop-ask__note:focus-visible,
 .docloop-composer textarea:focus-visible {
+  border-color: transparent;
   outline: 2px solid var(--dl-accent);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 
 .docloop-ask__actions {
@@ -302,7 +308,7 @@ docloop-ask.docloop-ask {
 
 /* 4. Decision */
 .docloop-decision {
-  padding: 0.95rem 1.15rem;
+  padding: 0.85rem 1.05rem;
   border: var(--dl-border-width, 1px) solid var(--dl-border);
   border-radius: var(--dl-radius-card, var(--dl-radius));
   background: var(--dl-surface);
@@ -313,11 +319,28 @@ docloop-ask.docloop-ask {
 }
 
 .docloop-decision--proposed {
-  border-color: var(--dl-info);
+  border: 0;
+  border-left: 3px solid var(--dl-info);
+  border-radius: 0;
+  background: transparent;
+  padding: 0.4rem 0 0.4rem 1rem;
 }
 
 .docloop-decision--superseded {
-  opacity: 0.78;
+  border: 0;
+  border-left: 3px solid var(--dl-border-strong);
+  border-radius: 0;
+  background: transparent;
+  padding: 0.4rem 0 0.4rem 1rem;
+  opacity: 0.82;
+}
+
+.docloop-risk .docloop-decision {
+  border: 0;
+  border-left: 3px solid var(--dl-info);
+  border-radius: 0;
+  background: transparent;
+  padding: 0.35rem 0 0.35rem 0.9rem;
 }
 
 .docloop-decision__stamp {
@@ -408,10 +431,9 @@ docloop-ask.docloop-ask {
 /* 6. Embed */
 docloop-embed.docloop-embed {
   display: block;
-  padding: 0.9rem 1rem;
-  border: var(--dl-border-width, 1px) var(--dl-embed-border-style, solid) var(--dl-embed-border-color, var(--dl-border));
-  border-radius: var(--dl-radius-box, var(--dl-radius));
-  background: var(--dl-embed-bg, var(--dl-surface));
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .docloop-embed__bar {
@@ -419,8 +441,8 @@ docloop-embed.docloop-embed {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.55rem;
-  padding-bottom: 0.55rem;
-  margin-bottom: 0.65rem;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.55rem;
   border-bottom: 1px solid var(--dl-border);
   font-size: 0.9rem;
 }
@@ -509,9 +531,9 @@ docloop-embed.docloop-embed {
 /* 8. Mermaid */
 docloop-mermaid.docloop-mermaid {
   display: block;
-  padding: 0.5rem 0;
+  padding: 0.35rem 0 0.25rem;
+  border: 0;
   background: transparent;
-  overflow-x: auto;
 }
 
 docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
@@ -520,6 +542,7 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 
 .docloop-mermaid__stage {
   overflow-x: auto;
+  max-width: 100%;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -545,7 +568,35 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   display: flex;
   justify-content: flex-end;
   gap: 0.4rem;
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.2rem;
+}
+
+.docloop-mermaid__toggle {
+  background: transparent;
+  border: 0;
+  padding: 0.08rem 0.25rem;
+  font-family: var(--dl-font-mono);
+  font-size: 0.74rem;
+  color: var(--dl-ink-subtle);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.docloop-mermaid__toggle:hover {
+  color: var(--dl-accent);
+}
+
+.docloop-mermaid__toggle:focus-visible {
+  outline: 2px solid var(--dl-accent);
+  outline-offset: 2px;
+}
+
+.docloop-diagram-note {
+  margin: 0.45rem 0 1.25rem;
+  font-size: 0.85rem;
+  color: var(--dl-danger);
+  line-height: 1.5;
 }
 
 /* Buttons & triggers */
@@ -584,36 +635,52 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 }
 
 .docloop-btn--primary {
-  border-color: var(--dl-danger);
-  color: var(--dl-danger);
+  background: var(--dl-danger);
+  border-color: var(--dl-border-strong);
+  color: var(--dl-accent-ink);
   box-shadow: var(--dl-shadow-sm);
 }
 
 .docloop-btn:focus-visible,
 .docloop-anchor-trigger:focus-visible,
-.docloop-panel-fab:focus-visible {
-  outline: 2px solid var(--dl-danger);
+.docloop-banner-trigger:focus-visible {
+  outline: 2px solid var(--dl-accent);
   outline-offset: 2px;
 }
 
 .docloop-anchor-trigger {
-  margin-left: auto;
-  padding: 0.14rem 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.6rem;
+  vertical-align: 0.14em;
+  padding: 0.1rem 0.58rem;
   border: 1px solid var(--dl-border-strong);
   border-radius: var(--dl-radius-pill);
   background: transparent;
   color: var(--dl-ink-soft);
   font-family: var(--dl-font-sans);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
+  line-height: 1.35;
   cursor: pointer;
-  opacity: 0.75;
+  opacity: 0;
+  pointer-events: none;
   transition: opacity 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.docloop-anchor-trigger[data-has-open='true'],
+.sl-heading-wrapper:hover .docloop-anchor-trigger,
+.sl-heading-wrapper:focus-within .docloop-anchor-trigger,
+[data-docloop='decision']:hover .docloop-anchor-trigger,
+[data-docloop='decision']:focus-within .docloop-anchor-trigger,
+.docloop-anchor-trigger:focus-visible,
+.docloop-anchor-trigger:focus {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .docloop-anchor-trigger:hover,
 .docloop-anchor-trigger[data-has-open='true'] {
-  opacity: 1;
   border-color: var(--dl-danger);
   color: var(--dl-danger);
 }
@@ -624,26 +691,32 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   display: flex;
   flex-direction: column;
   gap: 1.1rem;
+  transition: opacity 140ms ease;
 }
 
 .docloop-threads[hidden] {
   display: none !important;
 }
 
+body.docloop-drawer-open .sl-markdown-content > .docloop-threads,
+body:has(.docloop-panel-drawer:not([hidden])) .sl-markdown-content > .docloop-threads {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 @media (min-width: 78rem) {
   body:has(.sl-markdown-content > .docloop-threads:not([hidden])) .right-sidebar-container {
-    pointer-events: none;
+    display: none;
   }
 
-  body:has(.sl-markdown-content > .docloop-threads:not([hidden])) .right-sidebar {
-    position: static !important;
-    width: auto !important;
-    height: auto !important;
-    overflow: visible !important;
+  body:has(.sl-markdown-content > .docloop-threads:not([hidden])) .main-pane {
+    --sl-content-margin-inline: 0 auto;
+    width: 100%;
   }
 
-  body:has(.sl-markdown-content > .docloop-threads:not([hidden])) .right-sidebar-panel {
-    pointer-events: auto;
+  body:has(.sl-markdown-content > .docloop-threads:not([hidden])) .main-pane .content-panel {
+    padding-inline-end: calc(var(--sl-content-pad-x, 1.5rem) + 305px);
   }
 
   .sl-markdown-content > .docloop-threads:not([hidden]) {
@@ -675,7 +748,6 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 .docloop-thread--resolved {
   background: var(--dl-sticky-mint);
   transform: rotate(var(--dl-tilt-sticky-resolved, 0deg));
-  opacity: 0.92;
 }
 
 .docloop-thread__meta {
@@ -786,7 +858,7 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(420px, 100vw);
+  width: min(380px, 100vw);
   z-index: 60;
   background-color: var(--dl-paper);
   color: var(--dl-ink);
@@ -833,7 +905,8 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 /* Review Desk (/docloop/) */
 .docloop-desk-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  width: 100%;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.75rem;
   margin: 1rem 0 1.85rem;
   padding: 0.75rem 0;
@@ -854,14 +927,16 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 .docloop-metric__label {
   font-size: 0.82rem;
   color: var(--dl-ink-soft);
+  white-space: nowrap;
 }
 
 .docloop-metric__value {
   font-family: var(--dl-font-sans);
-  font-size: 2rem;
+  font-size: 1.9rem;
   font-weight: 700;
   line-height: 1.1;
   color: var(--dl-ink);
+  white-space: nowrap;
 }
 
 .docloop-metric__value[data-accent='true'] {
@@ -996,6 +1071,16 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   white-space: nowrap;
 }
 
+.docloop-desk-id,
+.docloop-desk-id code {
+  white-space: nowrap;
+}
+
+.pagination-links .link-title {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
 .docloop-desk-table tr:last-child td {
   border-bottom: 0;
 }
@@ -1035,6 +1120,23 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   .docloop-thread,
   .docloop-decision__stamp {
     transform: none !important;
+  }
+  .sl-banner {
+    padding: 0.45rem 0.85rem !important;
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
+  .docloop-banner-trigger {
+    margin-left: 0.35rem;
+    padding: 0.1rem 0.52rem;
+    font-size: 0.76rem;
+  }
+  .docloop-desk-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+  .docloop-mermaid__stage svg {
+    min-width: 640px;
+    height: auto;
   }
   .docloop-options {
     grid-template-columns: 1fr;
