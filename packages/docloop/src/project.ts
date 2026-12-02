@@ -72,6 +72,12 @@ export function docIdFromFilePath(filePath: string, docsDir: string): string {
   return normalizeDocId(rel);
 }
 
+export function prefixBase(href: string, base: string | undefined): string {
+  const b = (base ?? '/').replace(/\/+$/, '');
+  if (!b) return href;
+  return href === '/' ? `${b}/` : `${b}${href}`;
+}
+
 export function docHrefFromId(docId: string, customSlug?: string): string {
   const effective = (customSlug ?? docId).replace(/^\/+|\/+$/g, '');
   if (!effective || effective === 'index') return '/';

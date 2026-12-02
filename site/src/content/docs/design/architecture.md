@@ -1,5 +1,5 @@
 ---
-title: 系统架构与核心决策（D1⁠–⁠D10）
+title: 系统架构与核心决策（D1⁠–⁠D11）
 description: docloop 自身的模块边界、数据流与基础架构决策记录。
 status: stable
 kind: architecture
@@ -27,7 +27,7 @@ flowchart LR
   StaticHost --> UI
 ```
 
-## 架构决策记录（D1–D10）
+## 架构决策记录（D1–D11）
 
 :::decision[D1：Single Source = Markdown + Remark Directives]{#d1 status=accepted}
 同一份 `.md` 文件即是 Agent 的输入源，也是站点的渲染源。不采用 MDX + 导出脚本（避免双份表达漂移）或 YAML 大块数据（手写体验差）。
@@ -103,6 +103,18 @@ Vite 针对前端源码毫秒级 HMR 优化，每次切页走 dev SSR 与无缓�
 本地人机评审默认通过 `docloop serve` 启动 Node Cordis 静态预览服务，与 `astro dev` 共用唯一 HTTP 信任边界 `packages/docloop/src/http-api.ts`（`/__docloop/feedback`、`/llms.txt` 与同源 CSRF 校验）。磁盘上的静态构建产物永远保持纯静态（绝不写入 `docloop-live` 标记），确保 `astro build`（生产）与 `DOCLOOP_MODE=preview astro build`（PR 预览）可直接部署到任意纯静态托管平台；仅在 `docloop serve` 本地运行时经 HTTP 响应边缘标记自动激活实时提交与浏览器 `liveSyncPlugin` 无刷同步。
 :::
 
+### 框架适配与业务边界
+
+:::decision[D11: 项目快照独立于 Astro，页面刷新复用同一生命周期]{#d11 status=accepted}
+`project.ts` 负责读取文档与反馈，`snapshot.ts` 负责投影预览、在线评审和发布所需的业务数据，`mode.ts` 负责模式选择。Astro 集成层调用这些模块，不再拥有项目快照的定义；路由索引随快照建立一次。浏览器反馈类型从存储线程类型派生，避免两端独立维护同一份字段定义。
+
+正文更新由 `liveSyncPlugin` 发出 `docloop:refresh` 请求，`DocloopHead` 使用 Astro `navigate` 执行。普通切页与实时刷新统一经过 Astro 的 head / 样式 / 脚本处理以及 `astro:page-load`，后者是宿主重挂载入口。刷新保留当前 URL 锚点和滚动位置；存在未提交输入时仍由用户选择应用更新。关闭 transitions 时退回浏览器整页刷新。
+
+不再公开手写 DOM 替换函数 `applyFetchedDocumentSwap`，组件 fiber 查询与注册表重置也仅供内部测试直接导入。现有组件注册、宿主挂载、Guest SDK 等入口保持不变。
+:::
+
+D11 收敛数据与页面生命周期的边界。全站反馈计数和评审台明细仍来自构建快照；把这些派生视图接到实时反馈数据，以及为反馈绑定文档版本，是后续独立工作。完整 Astro 构建与 A/B 槽位仍按 D10 执行。
+
 ## 模块代码地图
 
 ::code[核心反馈事件折叠逻辑（事件溯源状态计算）]{src="packages/docloop/src/feedback.ts" region="foldFeedback"}
@@ -114,7 +126,9 @@ Vite 针对前端源码毫秒级 HMR 优化，每次切页走 dev SSR 与无缓�
 - `packages/docloop/src/doc-model.ts` — 统一解析文档元信息、标题锚点、ask、decision、embed 与 files
 - `packages/docloop/src/feedback.ts` — JSONL 读写、路径防穿越校验与事件折叠
 - `packages/docloop/src/http-api.ts` — `/__docloop/feedback`、`/llms.txt` 与同源 CSRF 校验单一权威
-- `packages/docloop/src/project.ts` — 跨 CLI 与插件共享的站点及 Git 仓库加载器
+- `packages/docloop/src/project.ts` — 跨 CLI 与插件共享的站点、Git 仓库加载器与文档 URL 规则
+- `packages/docloop/src/snapshot.ts` — 独立于 Astro 的项目快照投影
+- `packages/docloop/src/mode.ts` — CLI / 集成 / 内容加载器共享的模式选择
 - `packages/docloop/src/check.ts` — 生命周期、决策唯一性与遗留代码门禁检查
 - `packages/docloop/src/promote.ts` — 门禁校验、文件迁移、embeds 与链接重写
 - `packages/docloop/src/integration.ts` — Starlight 插件、dev 反馈端点、`/docloop/` 路由、`/docloop/tokens.css` 与 `/docloop/guest.js`

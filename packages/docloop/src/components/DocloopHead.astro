@@ -121,3 +121,36 @@ import { ClientRouter } from 'astro:transitions';
     });
   })();
 </script>
+
+<script>
+  import { navigate } from 'astro:transitions/client';
+
+  // Live rebuilds and ordinary links both use Astro's router. It owns head/style
+  // updates, script execution, persisted elements, and the page-load lifecycle.
+  let refreshState: { href: string; x: number; y: number } | undefined;
+  document.addEventListener('docloop:refresh', (event) => {
+    event.preventDefault();
+    refreshState = { href: location.href, x: scrollX, y: scrollY };
+    const target = new URL(location.href);
+    // An unchanged URL with a fragment is treated as an in-page scroll by Astro.
+    // Navigate without it, then restore it without another navigation below.
+    target.hash = '';
+    void navigate(target.href, { history: 'replace', info: { docloopRefresh: true } })
+      .catch(() => {
+        refreshState = undefined;
+        location.reload();
+      });
+  });
+  document.addEventListener('astro:before-preparation', (event) => {
+    if (!(event.info as { docloopRefresh?: boolean } | undefined)?.docloopRefresh) {
+      refreshState = undefined;
+    }
+  });
+  document.addEventListener('astro:page-load', () => {
+    if (!refreshState) return;
+    const { href, x, y } = refreshState;
+    refreshState = undefined;
+    history.replaceState(history.state, '', href);
+    scrollTo({ left: x, top: y, behavior: 'instant' });
+  });
+</script>

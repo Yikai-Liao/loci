@@ -4,13 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  clearRegisteredProjectComponentsForTests,
   createBootstrapController,
-  getComponentFiber,
   marginNotesPlugin,
   mountDocloopHost,
   registerProjectComponents,
 } from '../src/client/index.js';
+import { clearRegisteredProjectComponentsForTests, getComponentFiber } from '../src/client/plugins/components.js';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = path.resolve(TEST_DIR, '../src');

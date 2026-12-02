@@ -9,10 +9,6 @@ interface LiveSyncEventPayload {
   error?: string;
 }
 
-export interface LiveSyncPluginConfig {
-  onSwapComplete?: () => unknown;
-}
-
 function buildEventsEndpoint(baseUrl?: string): string {
   const b = (baseUrl ?? '/').replace(/\/+$/, '');
   return `${b}/__docloop/events`;
@@ -52,95 +48,17 @@ function ensureToastElement(): HTMLDivElement {
   return el;
 }
 
-let sharedToastHideTimer: ReturnType<typeof setTimeout> | null = null;
-
-function clearSharedToastHideTimer(): void {
-  if (sharedToastHideTimer) {
-    clearTimeout(sharedToastHideTimer);
-    sharedToastHideTimer = null;
-  }
-}
-
 function removeToastElement(): void {
-  clearSharedToastHideTimer();
   document.querySelectorAll('[data-docloop-live-toast]').forEach((el) => el.remove());
 }
 
-/**
- * Replaces the live document body regions from a freshly fetched static HTML page
- * while preserving scroll position and sidebar open/collapsed state.
- */
-export function applyFetchedDocumentSwap(nextDoc: Document, doc: Document = document): boolean {
-  const currentMain = doc.querySelector('main');
-  const nextMain = nextDoc.querySelector('main');
-  if (!currentMain || !nextMain) {
-    return false;
-  }
-
-  const savedScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
-
-  if (nextDoc.title) {
-    doc.title = nextDoc.title;
-  }
-
-  // Update embedded page data JSON before remounting Cordis services
-  const currentPageData = doc.getElementById('docloop-page-data');
-  const nextPageData = nextDoc.getElementById('docloop-page-data');
-  if (nextPageData) {
-    if (currentPageData) {
-      currentPageData.textContent = nextPageData.textContent;
-    } else {
-      doc.head.appendChild(doc.importNode(nextPageData, true));
-    }
-  }
-
-  // Sync top status banner (e.g. pending count or draft -> stable status change)
-  const currentBanner = doc.querySelector('.sl-banner');
-  const nextBanner = nextDoc.querySelector('.sl-banner');
-  if (currentBanner && nextBanner) {
-    currentBanner.replaceWith(doc.importNode(nextBanner, true));
-  } else if (!currentBanner && nextBanner && currentMain.parentElement) {
-    currentMain.parentElement.insertBefore(doc.importNode(nextBanner, true), currentMain);
-  } else if (currentBanner && !nextBanner) {
-    currentBanner.remove();
-  }
-
-  // Swap main article region
-  currentMain.replaceWith(doc.importNode(nextMain, true));
-
-  // Refresh sidebar nav (draft/pending badges & new pages) while preserving open groups + scroll
-  const currentSidebar = doc.querySelector('#starlight__sidebar, .sidebar-pane');
-  const nextSidebar = nextDoc.querySelector('#starlight__sidebar, .sidebar-pane');
-  if (currentSidebar && nextSidebar) {
-    const savedSidebarScroll = currentSidebar.scrollTop;
-    const openByLabel = new Map<string, boolean>();
-    currentSidebar.querySelectorAll('details').forEach((d) => {
-      const summary = d.querySelector('summary');
-      const key = summary?.textContent?.trim() ?? '';
-      if (key) openByLabel.set(key, d.open);
-    });
-
-    const currentPersist = currentSidebar.querySelector('sl-sidebar-state-persist');
-    const nextPersist = nextSidebar.querySelector('sl-sidebar-state-persist');
-    if (currentPersist && nextPersist) {
-      const imported = doc.importNode(nextPersist, true);
-      imported.querySelectorAll('details').forEach((d) => {
-        if (d.querySelector('[aria-current="page"]')) return;
-        const summary = d.querySelector('summary');
-        const key = summary?.textContent?.trim() ?? '';
-        if (key && openByLabel.has(key)) {
-          d.open = Boolean(openByLabel.get(key));
-        }
-      });
-      currentPersist.replaceWith(imported);
-      currentSidebar.scrollTop = savedSidebarScroll;
-    }
-  }
-
-  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-    window.scrollTo(0, savedScrollY);
-  }
-  return true;
+/** Ask the installed page router to refresh; plain MPA sites use the browser lifecycle. */
+export function requestPageRefresh(
+  doc: Document = document,
+  reload: () => void = () => window.location.reload(),
+): void {
+  const event = new Event('docloop:refresh', { cancelable: true });
+  if (doc.dispatchEvent(event)) reload();
 }
 
 /**
@@ -149,14 +67,14 @@ export function applyFetchedDocumentSwap(nextDoc: Document, doc: Document = docu
  *
  * - **What it hides**: `EventSource` lifecycle, monotonic `buildId` deduplication,
  *   editing-aware deferment (never clobbers an active comment/search input), and
- *   in-place DOM hot-swap followed by Cordis host remount.
+ *   refresh through the same router lifecycle used for ordinary navigation.
  * - **Contract**: Completely inert on pure static deploys (`!ctx.page.isLiveServer`)
  *   and on `astro dev`. Zero network requests outside `docloop serve`.
  */
-export const liveSyncPlugin: Plugin<LiveSyncPluginConfig> = {
+export const liveSyncPlugin: Plugin<void> = {
   name: 'live-sync',
   inject: ['page', 'feedback'],
-  apply(ctx, config = {}) {
+  apply(ctx) {
     if (!ctx.page.isLiveServer || typeof EventSource === 'undefined') {
       return;
     }
@@ -168,15 +86,13 @@ export const liveSyncPlugin: Plugin<LiveSyncPluginConfig> = {
     const showToast = (
       text: string,
       opts: {
-        variant?: 'info' | 'success' | 'error';
-        autoHideMs?: number;
+        variant?: 'info' | 'error';
         actionLabel?: string;
         onAction?: () => void;
         dismissible?: boolean;
       } = {},
     ) => {
       if (disposed) return;
-      clearSharedToastHideTimer();
       const el = ensureToastElement();
       el.className = `docloop-live-toast${opts.variant ? ` is-${opts.variant}` : ''}`;
       el.textContent = '';
@@ -204,48 +120,10 @@ export const liveSyncPlugin: Plugin<LiveSyncPluginConfig> = {
         closeBtn.addEventListener('click', () => removeToastElement());
         el.appendChild(closeBtn);
       }
-
-      if (opts.autoHideMs) {
-        sharedToastHideTimer = setTimeout(() => {
-          removeToastElement();
-        }, opts.autoHideMs);
-      }
     };
 
-    const applyLiveUpdate = async () => {
-      if (disposed) return;
-      try {
-        const res = await fetch(window.location.href, { cache: 'no-store' });
-        if (disposed) return;
-        if (res.status === 404) {
-          showToast(
-            isEn ? 'This page was moved or removed.' : '当前页面已移动或删除。',
-            { variant: 'error', dismissible: true },
-          );
-          return;
-        }
-        if (!res.ok) return;
-
-        const html = await res.text();
-        if (disposed) return;
-        const parsed = new DOMParser().parseFromString(html, 'text/html');
-        const swapped = applyFetchedDocumentSwap(parsed, document);
-        if (!swapped) {
-          window.location.reload();
-          return;
-        }
-
-        // Notify user briefly, then remount Cordis host so anchors/asks/embeds re-bind cleanly.
-        showToast(isEn ? 'Synced latest draft' : '已同步最新内容', {
-          variant: 'success',
-          autoHideMs: 1800,
-        });
-        if (config.onSwapComplete) {
-          await config.onSwapComplete();
-        }
-      } catch (err) {
-        ctx.logger('live-sync').warn('Failed to apply live build update:', err);
-      }
+    const applyLiveUpdate = () => {
+      if (!disposed) requestPageRefresh();
     };
 
     ctx.effect(() => {
@@ -268,7 +146,7 @@ export const liveSyncPlugin: Plugin<LiveSyncPluginConfig> = {
             // Reconnected after missing a build
             lastBuildId = data.buildId;
             if (!isUserActivelyEditing()) {
-              void applyLiveUpdate();
+              applyLiveUpdate();
             }
           }
         }
@@ -299,14 +177,14 @@ export const liveSyncPlugin: Plugin<LiveSyncPluginConfig> = {
             variant: 'info',
             actionLabel: isEn ? 'Refresh' : '应用更新',
             onAction: () => {
-              void applyLiveUpdate();
+              applyLiveUpdate();
             },
             dismissible: true,
           });
           return;
         }
 
-        void applyLiveUpdate();
+        applyLiveUpdate();
       };
 
       const onBuildError = (ev: MessageEvent) => {

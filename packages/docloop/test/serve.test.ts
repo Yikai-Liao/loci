@@ -3,7 +3,6 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Window } from 'happy-dom';
 import { Context } from '@deepseek-ai/cordis';
 import {
   injectLiveMetaIntoHtml,
@@ -11,7 +10,7 @@ import {
   type RunningDocloopServer,
 } from '../src/server/index.js';
 import { PageService } from '../src/client/services/page.js';
-import { applyFetchedDocumentSwap } from '../src/client/plugins/live-sync.js';
+import { requestPageRefresh } from '../src/client/plugins/live-sync.js';
 
 const tempDirs: string[] = [];
 const runningServers: RunningDocloopServer[] = [];
@@ -320,49 +319,21 @@ describe('docloop serve (Node Cordis local review server)', () => {
     expect(evRes.status).toBe(404);
   });
 
-  it('applyFetchedDocumentSwap replaces main/page-data/banner while preserving sidebar details open state', () => {
-    const win = new Window({ url: 'http://127.0.0.1:4399/design/demo/' });
-    const doc = win.document as unknown as Document;
+  it('refresh delegates to the page router and falls back to full navigation without one', () => {
+    const doc = new EventTarget() as Document;
+    let reloads = 0;
+    let navigations = 0;
+    const reload = () => { reloads++; };
+    requestPageRefresh(doc, reload);
+    expect(reloads).toBe(1);
 
-    doc.head.innerHTML =
-      '<title>Old Title</title><script id="docloop-page-data" type="application/json">{"docId":"design/demo","threads":[]}</script>';
-    doc.body.innerHTML = `
-      <aside id="starlight__sidebar">
-        <sl-sidebar-state-persist>
-          <details open><summary>架构与决策</summary><a href="/design/demo/">Demo</a></details>
-          <details><summary>指南与规范</summary><a href="/guides/quickstart/">Quickstart</a></details>
-        </sl-sidebar-state-persist>
-      </aside>
-      <div class="sl-banner">Old banner</div>
-      <main><h1>Old Heading</h1></main>
-    `;
-
-    const nextWin = new Window({ url: 'http://127.0.0.1:4399/design/demo/' });
-    const nextDoc = nextWin.document as unknown as Document;
-    nextDoc.head.innerHTML =
-      '<title>New Title</title><script id="docloop-page-data" type="application/json">{"docId":"design/demo","threads":[{"id":"fb_1"}]}</script>';
-    nextDoc.body.innerHTML = `
-      <aside id="starlight__sidebar">
-        <sl-sidebar-state-persist>
-          <details><summary>架构与决策</summary><a href="/design/demo/">Demo · 1</a></details>
-          <details open><summary>指南与规范</summary><a href="/guides/quickstart/">Quickstart</a></details>
-        </sl-sidebar-state-persist>
-      </aside>
-      <div class="sl-banner">New banner (1 pending)</div>
-      <main><h1>Updated Heading</h1></main>
-    `;
-
-    const swapped = applyFetchedDocumentSwap(nextDoc, doc);
-    expect(swapped).toBe(true);
-    expect(doc.title).toBe('New Title');
-    expect(doc.querySelector('main h1')?.textContent).toBe('Updated Heading');
-    expect(doc.querySelector('.sl-banner')?.textContent).toBe('New banner (1 pending)');
-    expect(doc.getElementById('docloop-page-data')?.textContent).toContain('fb_1');
-
-    // Sidebar details open state preserved from user's current view, while new link text updated
-    const details = doc.querySelectorAll('#starlight__sidebar details');
-    expect(details[0]?.hasAttribute('open')).toBe(true);
-    expect(details[0]?.querySelector('a')?.textContent).toBe('Demo · 1');
-    expect(details[1]?.hasAttribute('open')).toBe(false);
+    doc.addEventListener('docloop:refresh', (event) => {
+      event.preventDefault();
+      navigations++;
+    });
+    requestPageRefresh(doc, reload);
+    expect(navigations).toBe(1);
+    expect(reloads).toBe(1);
   });
+
 });
