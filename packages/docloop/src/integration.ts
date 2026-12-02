@@ -423,6 +423,15 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
 
               injectScript('page', "import 'docloop/client';\nimport 'virtual:docloop/components';");
 
+              const prefixedTokensPath = prefixBase('/docloop/tokens.css', astroConfig.base);
+              const readEmbedTokensCss = async (): Promise<string> => {
+                const tokensCss = await fs.readFile(resolvedTheme.tokensPath, 'utf8');
+                const kitCss = fsSync.existsSync(kitCssPath)
+                  ? await fs.readFile(kitCssPath, 'utf8')
+                  : '';
+                return kitCss ? `${tokensCss}\n${kitCss}` : tokensCss;
+              };
+
               updateAstroConfig({
                 vite: {
                   optimizeDeps:
@@ -430,6 +439,54 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       ? { include: ['docloop > mermaid'] }
                       : undefined,
                   plugins: [
+                    {
+                      name: 'vite-plugin-docloop-tokens-css',
+                      enforce: 'post',
+                      configureServer(server) {
+                        // Must run in a post-ordered Vite post-hook so it sits ahead of
+                        // Astro's vite-plugin-astro-server post-hook (secFetchMiddleware).
+                        // Sandboxed embeds (<iframe sandbox="allow-scripts">) have an opaque null origin,
+                        // so style subresource requests carry Sec-Fetch-Site: cross-site.
+                        return () => {
+                          server.middlewares.stack.unshift({
+                            route: '',
+                            handle: (
+                              req: IncomingMessage,
+                              res: ServerResponse,
+                              next: (err?: unknown) => void,
+                            ) => {
+                              if (req.method !== 'GET' && req.method !== 'HEAD') {
+                                return next();
+                              }
+                              const reqUrl = new URL(req.url ?? '/', 'http://localhost');
+                              if (
+                                reqUrl.pathname !== '/docloop/tokens.css' &&
+                                reqUrl.pathname !== prefixedTokensPath
+                              ) {
+                                return next();
+                              }
+                              void readEmbedTokensCss()
+                                .then((css) => {
+                                  res.statusCode = 200;
+                                  res.setHeader('Content-Type', 'text/css; charset=utf-8');
+                                  res.setHeader('Cache-Control', 'no-cache');
+                                  res.setHeader('Access-Control-Allow-Origin', '*');
+                                  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+                                  if (req.method === 'HEAD') {
+                                    res.end();
+                                    return;
+                                  }
+                                  res.end(css);
+                                })
+                                .catch((err) => {
+                                  res.statusCode = 500;
+                                  res.end(String(err));
+                                });
+                            },
+                          });
+                        };
+                      },
+                    },
                     {
                       name: 'vite-plugin-docloop-data',
                       resolveId(id) {
@@ -565,26 +622,6 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
               server.middlewares.use(async (req, res, next) => {
                 const urlStr = req.url ?? '/';
                 const reqUrl = new URL(urlStr, 'http://localhost');
-
-                const prefixedTokensPath = prefixBase('/docloop/tokens.css', cachedBaseUrl);
-                if (reqUrl.pathname === '/docloop/tokens.css' || reqUrl.pathname === prefixedTokensPath) {
-                  try {
-                    const tokensCss = await fs.readFile(resolvedTheme.tokensPath, 'utf8');
-                    const kitCss = fsSync.existsSync(kitCssPath)
-                      ? await fs.readFile(kitCssPath, 'utf8')
-                      : '';
-                    const css = kitCss ? `${tokensCss}\n${kitCss}` : tokensCss;
-                    res.statusCode = 200;
-                    res.setHeader('Content-Type', 'text/css; charset=utf-8');
-                    res.setHeader('Cache-Control', 'no-cache');
-                    res.end(css);
-                    return;
-                  } catch (err) {
-                    res.statusCode = 500;
-                    res.end(String(err));
-                    return;
-                  }
-                }
 
                 const prefixedFeedbackPath = prefixBase('/__docloop/feedback', cachedBaseUrl);
                 if (reqUrl.pathname !== '/__docloop/feedback' && reqUrl.pathname !== prefixedFeedbackPath) {

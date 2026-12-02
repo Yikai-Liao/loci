@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>行号锚点 vs 标题 #anchor 漂移对照</title>
+  <link rel="stylesheet" href="/docloop/tokens.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .dl-btn:focus-visible {
+      outline: 2.5px solid var(--dl-pen-blue);
+      outline-offset: 2px;
+    }
+    .summary {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--dl-ink-soft);
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(250px, 1.15fr) minmax(240px, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 640px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .panel-title {
+      margin: 0 0 8px;
+      font-size: 0.94rem;
+      font-weight: 700;
+    }
+    .code-doc {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: var(--dl-font-mono);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .doc-line {
+      display: grid;
+      grid-template-columns: 34px 1fr;
+      gap: 8px;
+      padding: 2px 6px;
+      border-radius: var(--dl-radius-sm);
+      align-items: baseline;
+    }
+    .doc-line.is-inserted {
+      background: var(--dl-info-soft);
+    }
+    .doc-line.is-heading {
+      font-weight: 700;
+      color: var(--dl-pen-blue);
+    }
+    .ln {
+      color: var(--dl-ink-subtle);
+      text-align: right;
+      user-select: none;
+    }
+    .txt {
+      word-break: break-word;
+    }
+    .comments {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .comment-card {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 0.65rem 0.8rem;
+      border: 1.5px solid var(--dl-border);
+      border-radius: var(--dl-radius-sticky, var(--dl-radius-sm));
+      background: var(--dl-surface);
+    }
+    .comment-card.is-attached {
+      border-color: var(--dl-pen-green);
+      background: var(--dl-success-soft);
+    }
+    .comment-card.is-orphaned {
+      border-color: var(--dl-pen-red);
+      background: var(--dl-danger-soft);
+    }
+    .comment-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 0.82rem;
+    }
+    .comment-anchor {
+      font-family: var(--dl-font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: var(--dl-radius-pill);
+      font-size: 0.75rem;
+      font-weight: 700;
+      border: 1.5px solid currentColor;
+    }
+    .badge--ok { color: var(--dl-pen-green); }
+    .badge--orphan { color: var(--dl-pen-red); }
+    .comment-meta {
+      font-size: 0.8rem;
+      color: var(--dl-ink-soft);
+      margin: 0;
+    }
+  </style>
+</head>
+<body class="dl-paper">
+  <div class="toolbar">
+    <div class="controls" role="group" aria-label="模拟文档编辑操作">
+      <button id="btn-rename" class="dl-btn" type="button">重命名标题</button>
+      <button id="btn-insert" class="dl-btn dl-btn--red" type="button">在前面插入一段</button>
+      <button id="btn-reset" class="dl-btn dl-btn--green" type="button">重置</button>
+    </div>
+    <div id="summary" class="summary" aria-live="polite"></div>
+  </div>
+
+  <div class="layout">
+    <section class="dl-box" aria-label="Markdown 原文示例">
+      <h3 class="panel-title dl-pen-blue">Markdown 原文（3 个标题）</h3>
+      <div id="doc-lines" class="code-doc"></div>
+    </section>
+
+    <section class="dl-box" aria-label="4 条评审评论挂载状态">
+      <h3 class="panel-title dl-pen-red">4 条评审评论：行号 vs #anchor</h3>
+      <div id="comment-list" class="comments"></div>
+    </section>
+  </div>
+
+  <script>
+    function sendHeight() {
+      var h = document.body.scrollHeight;
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'docloop:resize', height: h }, '*');
+      }
+    }
+    window.addEventListener('message', function (ev) {
+      if (ev.source !== window.parent || !ev.data || typeof ev.data !== 'object') return;
+      if (ev.data.type === 'docloop:theme' && (ev.data.theme === 'light' || ev.data.theme === 'dark')) {
+        document.documentElement.dataset.theme = ev.data.theme;
+        sendHeight();
+      }
+    });
+    window.addEventListener('load', function () {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'docloop:ready' }, '*');
+      }
+      sendHeight();
+    });
+    window.addEventListener('resize', sendHeight);
+
+    var renamed = false;
+    var prependedCount = 0;
+
+    function buildDocLines() {
+      var lines = [];
+      for (var i = 0; i < prependedCount; i++) {
+        lines.push({ text: '> 插入的前置说明 #' + (i + 1) + '：先看核心结论。', inserted: true });
+        lines.push({ text: '', inserted: true });
+      }
+      if (renamed) {
+        lines.push({ text: '## 变更动机与兼容边界', heading: '变更动机与兼容边界', renamed: true });
+        lines.push({ text: '> 增补背景以明确适用范围。', inserted: true });
+      } else {
+        lines.push({ text: '## 背景', heading: '背景' });
+      }
+      lines.push({ text: '当前靠手工复制反馈文本。' });
+      lines.push({ text: '## 同步链路', heading: '同步链路' });
+      lines.push({ text: '只追加 JSONL，不改原文。' });
+      lines.push({ text: '## 风险与代价', heading: '风险与代价' });
+      lines.push({ text: '直接按行号映射极易漂移。' });
+      return lines;
+    }
+
+    var COMMENTS = [
+      {
+        id: 'C1',
+        strategy: 'line',
+        targetLine: 1,
+        expectedText: '## 背景',
+        body: '补一句现有手工流程痛点',
+      },
+      {
+        id: 'C2',
+        strategy: 'line',
+        targetLine: 3,
+        expectedText: '## 同步链路',
+        body: '确认仅单向同步回本地',
+      },
+      {
+        id: 'C3',
+        strategy: 'anchor',
+        anchor: '同步链路',
+        body: '补一条幂等去重测试',
+      },
+      {
+        id: 'C4',
+        strategy: 'anchor',
+        anchor: '风险与代价',
+        body: '给出行号失效的兜底策略',
+      },
+    ];
+
+    function render() {
+      var lines = buildDocLines();
+      var docEl = document.getElementById('doc-lines');
+      docEl.textContent = '';
+
+      var headingLineBySlug = {};
+      lines.forEach(function (entry, idx) {
+        var lineNo = idx + 1;
+        if (entry.heading) {
+          headingLineBySlug[entry.heading] = lineNo;
+        }
+        var row = document.createElement('div');
+        row.className = 'doc-line' + (entry.heading ? ' is-heading' : '') + (entry.inserted || entry.renamed ? ' is-inserted' : '');
+        var lnSpan = document.createElement('span');
+        lnSpan.className = 'ln';
+        lnSpan.textContent = 'L' + lineNo;
+        var txtSpan = document.createElement('span');
+        txtSpan.className = 'txt';
+        txtSpan.textContent = entry.text || ' ';
+        row.appendChild(lnSpan);
+        row.appendChild(txtSpan);
+        docEl.appendChild(row);
+      });
+
+      var listEl = document.getElementById('comment-list');
+      listEl.textContent = '';
+      var lineOk = 0;
+      var anchorOk = 0;
+
+      COMMENTS.forEach(function (c) {
+        var attached = false;
+        var detail = '';
+        if (c.strategy === 'line') {
+          var currentEntry = lines[c.targetLine - 1];
+          var currentText = currentEntry ? currentEntry.text : '(文件末尾)';
+          attached = currentText === c.expectedText;
+          if (attached) {
+            lineOk += 1;
+            detail = 'L' + c.targetLine + ' 仍命中「' + c.expectedText + '」';
+          } else {
+            detail = '原 L' + c.targetLine + '（期望「' + c.expectedText + '」）现为「' + (currentText || '空行') + '」';
+          }
+        } else {
+          var matchedLine = headingLineBySlug[c.anchor];
+          attached = typeof matchedLine === 'number';
+          if (attached) {
+            anchorOk += 1;
+            detail = '仍精确吸附到 L' + matchedLine + ' 的 ## ' + c.anchor;
+          } else {
+            detail = '未找到标题 #' + c.anchor;
+          }
+        }
+
+        var card = document.createElement('article');
+        card.className = 'comment-card ' + (attached ? 'is-attached' : 'is-orphaned');
+        card.dataset.commentId = c.id;
+        card.dataset.strategy = c.strategy;
+        card.dataset.state = attached ? 'attached' : 'orphaned';
+
+        var head = document.createElement('div');
+        head.className = 'comment-head';
+        var anchorSpan = document.createElement('span');
+        anchorSpan.className = 'comment-anchor';
+        anchorSpan.textContent = c.id + ' · ' + (c.strategy === 'line' ? '行号 L' + c.targetLine : '#' + c.anchor);
+        var badge = document.createElement('span');
+        badge.className = 'badge ' + (attached ? 'badge--ok' : 'badge--orphan');
+        badge.textContent = attached ? '已挂载' : '孤立 (orphaned)';
+        head.appendChild(anchorSpan);
+        head.appendChild(badge);
+
+        var bodyP = document.createElement('p');
+        bodyP.className = 'comment-meta';
+        bodyP.textContent = c.body + ' — ' + detail;
+
+        card.appendChild(head);
+        card.appendChild(bodyP);
+        listEl.appendChild(card);
+      });
+
+      var summary = document.getElementById('summary');
+      summary.textContent =
+        '行号挂载：' + lineOk + '/2 有效 · 标题 #anchor：' + anchorOk + '/2 已挂载';
+      sendHeight();
+    }
+
+    document.getElementById('btn-rename').addEventListener('click', function () {
+      renamed = true;
+      render();
+    });
+    document.getElementById('btn-insert').addEventListener('click', function () {
+      prependedCount += 1;
+      render();
+    });
+    document.getElementById('btn-reset').addEventListener('click', function () {
+      renamed = false;
+      prependedCount = 0;
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
