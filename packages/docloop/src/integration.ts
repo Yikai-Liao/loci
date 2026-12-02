@@ -26,12 +26,14 @@ import {
 } from './feedback.js';
 import { resolveTheme, type ResolvedTheme } from './theme-contract.js';
 import { loadVocabularySync, type DocloopVocabulary } from './vocabulary.js';
+import { resolveDocloopMode, type DocloopBuildMode } from './loaders.js';
 
 export interface DocloopPluginOptions {
   repo?: DocloopRepoConfig;
   dashboardRoute?: string;
   locale?: string;
   theme?: 'sketch' | 'plain' | (string & {});
+  mode?: DocloopBuildMode;
 }
 
 export type DocloopSnapshot = Awaited<ReturnType<typeof readSnapshot>>;
@@ -116,12 +118,23 @@ async function readSnapshot(
   options: DocloopPluginOptions,
   baseUrl?: string,
 ) {
+  const buildMode = resolveDocloopMode(options.mode, command);
+  const isProduction = buildMode === 'production';
   const project = await loadProject(siteRoot);
   const check = await checkProject(project);
   const decisions = collectAllDecisions(project);
   const legacy = getLegacySummary(project.docs);
 
-  const docs = project.docs.map((item) => {
+  const visibleProjectDocs = isProduction
+    ? project.docs.filter(
+        (item) =>
+          item.doc.frontmatter.status !== 'draft' &&
+          item.doc.frontmatter.status !== 'aligned',
+      )
+    : project.docs;
+  const visibleDocIds = new Set(visibleProjectDocs.map((item) => item.doc.id));
+
+  const docs = visibleProjectDocs.map((item) => {
     const customSlug =
       typeof item.doc.rawFrontmatter.slug === 'string' && item.doc.rawFrontmatter.slug.trim()
         ? item.doc.rawFrontmatter.slug.trim()
@@ -146,34 +159,50 @@ async function readSnapshot(
       retires: item.doc.frontmatter.retires ?? [],
       code: item.doc.frontmatter.code ?? [],
       supersedes: item.doc.frontmatter.supersedes ?? [],
-      anchors: [...item.doc.anchors],
+      anchors: isProduction ? [] : [...item.doc.anchors],
       headings: item.doc.headings,
-      asks: item.doc.asks,
+      asks: isProduction ? [] : item.doc.asks,
       decisions: item.doc.decisions,
-      pendingCount: item.feedback.pending.length,
-      resolvedCount: item.feedback.resolved.length,
-      threads: item.feedback.threads,
+      pendingCount: isProduction ? 0 : item.feedback.pending.length,
+      resolvedCount: isProduction ? 0 : item.feedback.resolved.length,
+      threads: isProduction ? [] : item.feedback.threads,
     };
   });
+
+  const visibleDecisions = isProduction
+    ? decisions.filter((d) => visibleDocIds.has(d.doc))
+    : decisions;
 
   const rawDashboardRoute = (options.dashboardRoute ?? 'docloop').replace(/^\/+|\/+$/g, '') || 'docloop';
 
   return {
-    mode: command === 'dev' ? 'dev' : 'static',
+    mode: isProduction ? ('production' as const) : command === 'dev' ? ('dev' as const) : ('static' as const),
+    buildMode,
     locale: options.locale ?? 'zh-CN',
     baseUrl: baseUrl ?? '/',
     dashboardRoute: prefixBase(`/${rawDashboardRoute}/`, baseUrl),
     repo: options.repo ?? null,
-    summary: check.summary,
-    issues: check.issues,
-    decisions,
-    legacy,
+    summary: isProduction
+      ? {
+          ...check.summary,
+          docs: docs.length,
+          drafts: 0,
+          pendingFeedback: 0,
+          decisions: visibleDecisions.length,
+          legacyRemaining: 0,
+        }
+      : check.summary,
+    issues: isProduction ? [] : check.issues,
+    decisions: visibleDecisions,
+    legacy: isProduction ? [] : legacy,
     docs,
-    orphanFeedbackLogs: project.orphanFeedbackLogs.map((o) => ({
-      docId: o.docId,
-      pendingCount: o.feedback.pending.length,
-      threads: o.feedback.threads,
-    })),
+    orphanFeedbackLogs: isProduction
+      ? []
+      : project.orphanFeedbackLogs.map((o) => ({
+          docId: o.docId,
+          pendingCount: o.feedback.pending.length,
+          threads: o.feedback.threads,
+        })),
   };
 }
 
@@ -250,6 +279,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
       }) {
         const pkgRoot = getPackageRoot();
         const setupSiteRoot = fileURLToPath(starlightAstroConfig.root);
+        const docloopMode = resolveDocloopMode(options.mode, command);
+        process.env.DOCLOOP_RESOLVED_MODE = docloopMode;
         const resolvedTheme: ResolvedTheme = resolveTheme(setupSiteRoot, pkgRoot, options.theme);
         const initialVocabulary = loadVocabularySync(setupSiteRoot);
         const projectStyleEntries = initialVocabulary.project

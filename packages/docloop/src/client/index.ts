@@ -21,7 +21,7 @@ interface FeedbackThread {
 interface PageData {
   docId: string | null;
   status: string;
-  mode: 'dev' | 'static';
+  mode: 'dev' | 'static' | 'production';
   locale: string;
   baseUrl?: string;
   dashboardRoute: string;
@@ -1150,7 +1150,7 @@ function bootstrap(): void {
     customElements.define('docloop-mermaid', DocloopMermaidElement);
   }
 
-  if (activeStore) {
+  if (activeStore && activeStore.pageData.mode !== 'production') {
     attachAnchorCommentControls(activeStore);
     attachReviewPanel(activeStore);
     void activeStore.refresh();

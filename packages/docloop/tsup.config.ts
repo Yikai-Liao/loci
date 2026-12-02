@@ -4,6 +4,7 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     schema: 'src/schema.ts',
+    loaders: 'src/loaders.ts',
     remark: 'src/remark.ts',
     cli: 'src/cli.ts',
     'route-middleware': 'src/route-middleware.ts',
@@ -17,10 +18,12 @@ export default defineConfig({
   splitting: true,
   external: [
     'astro',
+    'astro/loaders',
     'astro/zod',
     'astro:content',
     '@astrojs/starlight',
     '@astrojs/starlight/components',
+    '@astrojs/starlight/loaders',
     '@astrojs/starlight/route-data',
     '@astrojs/starlight/schema',
     'mermaid',

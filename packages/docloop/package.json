@@ -16,6 +16,10 @@
       "types": "./dist/schema.d.ts",
       "import": "./dist/schema.js"
     },
+    "./loaders": {
+      "types": "./dist/loaders.d.ts",
+      "import": "./dist/loaders.js"
+    },
     "./remark": {
       "types": "./dist/remark.d.ts",
       "import": "./dist/remark.js"

@@ -4,10 +4,11 @@ import { snapshot } from 'virtual:docloop/data';
 
 const lang = Astro.currentLocale ?? snapshot.locale ?? 'zh-CN';
 const isEn = lang.toLowerCase().startsWith('en');
+const isProduction = snapshot.buildMode === 'production' || snapshot.mode === 'production';
 
-const drafts = snapshot.docs.filter(
-  (d) => d.status === 'draft' || d.status === 'aligned',
-);
+const drafts = isProduction
+  ? []
+  : snapshot.docs.filter((d) => d.status === 'draft' || d.status === 'aligned');
 
 function topicPathForId(id: string): string {
   const idx = id.lastIndexOf('/');
@@ -98,160 +99,178 @@ function decisionStatusText(status: string): string {
 
 <StarlightPage
   frontmatter={{
-    title: isEn ? 'Review Desk' : '评审台 · Docloop',
-    description: isEn
-      ? 'Active drafts, pending feedback, architecture decision records, and legacy retirement status.'
-      : '草稿进展、待处理反馈、架构决策台账与遗留代码清理总览。',
+    title: isProduction
+      ? isEn
+        ? 'Decision Ledger'
+        : '架构决策台账 · Docloop'
+      : isEn
+        ? 'Review Desk'
+        : '评审台 · Docloop',
+    description: isProduction
+      ? isEn
+        ? 'Published architecture decision records.'
+        : '已沉淀发布的架构决策台账（ADR）。'
+      : isEn
+        ? 'Active drafts, pending feedback, architecture decision records, and legacy retirement status.'
+        : '草稿进展、待处理反馈、架构决策台账与遗留代码清理总览。',
     tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
   }}
-  headings={[
-    { depth: 2, slug: 'inbox', text: isEn ? 'Review Inbox' : '待对齐收件箱' },
-    { depth: 2, slug: 'pending-feedback', text: isEn ? 'Pending Feedback' : '待处理反馈明细' },
-    { depth: 2, slug: 'decision-log', text: isEn ? 'Decision Log (ADR)' : '决策台账（ADR）' },
-    { depth: 2, slug: 'legacy', text: isEn ? 'Legacy Retirement & Health Checks' : '遗留代码清理与健康检查' },
-  ]}
+  headings={
+    isProduction
+      ? [{ depth: 2, slug: 'decision-log', text: isEn ? 'Decision Log (ADR)' : '决策台账（ADR）' }]
+      : [
+          { depth: 2, slug: 'inbox', text: isEn ? 'Review Inbox' : '待对齐收件箱' },
+          { depth: 2, slug: 'pending-feedback', text: isEn ? 'Pending Feedback' : '待处理反馈明细' },
+          { depth: 2, slug: 'decision-log', text: isEn ? 'Decision Log (ADR)' : '决策台账（ADR）' },
+          { depth: 2, slug: 'legacy', text: isEn ? 'Legacy Retirement & Health Checks' : '遗留代码清理与健康检查' },
+        ]
+  }
 >
-  <section class="docloop-desk-metrics" aria-label={isEn ? 'Project Summary' : '项目概览'}>
-    <div class="docloop-metric" data-primary="true">
-      <span class="docloop-metric__label">{isEn ? 'Review Inbox' : '待对齐文档'}</span>
-      <strong class="docloop-metric__value">{drafts.length}</strong>
-    </div>
-    <div class="docloop-metric" data-primary="true">
-      <span class="docloop-metric__label">{isEn ? 'Pending Feedback' : '待处理反馈'}</span>
-      <strong class="docloop-metric__value" data-accent={snapshot.summary.pendingFeedback > 0 ? 'true' : 'false'}>
-        {snapshot.summary.pendingFeedback}
-      </strong>
-    </div>
-    <div class="docloop-metric">
-      <span class="docloop-metric__label">{isEn ? 'Decisions' : '决策记录'}</span>
-      <strong class="docloop-metric__value">{snapshot.summary.decisions}</strong>
-    </div>
-    <div class="docloop-metric">
-      <span class="docloop-metric__label">{isEn ? 'Legacy Files' : '待删遗留文件'}</span>
-      <strong class="docloop-metric__value" data-accent={snapshot.summary.legacyRemaining > 0 ? 'true' : 'false'}>
-        {snapshot.summary.legacyRemaining}
-      </strong>
-    </div>
-    <div class="docloop-metric">
-      <span class="docloop-metric__label">{isEn ? 'Check Health' : '校验状态'}</span>
-      <strong class="docloop-metric__value">
-        {snapshot.summary.errors}E / {snapshot.summary.warnings}W
-      </strong>
-    </div>
-  </section>
+  {!isProduction && (
+    <>
+      <section class="docloop-desk-metrics" aria-label={isEn ? 'Project Summary' : '项目概览'}>
+        <div class="docloop-metric" data-primary="true">
+          <span class="docloop-metric__label">{isEn ? 'Review Inbox' : '待对齐文档'}</span>
+          <strong class="docloop-metric__value">{drafts.length}</strong>
+        </div>
+        <div class="docloop-metric" data-primary="true">
+          <span class="docloop-metric__label">{isEn ? 'Pending Feedback' : '待处理反馈'}</span>
+          <strong class="docloop-metric__value" data-accent={snapshot.summary.pendingFeedback > 0 ? 'true' : 'false'}>
+            {snapshot.summary.pendingFeedback}
+          </strong>
+        </div>
+        <div class="docloop-metric">
+          <span class="docloop-metric__label">{isEn ? 'Decisions' : '决策记录'}</span>
+          <strong class="docloop-metric__value">{snapshot.summary.decisions}</strong>
+        </div>
+        <div class="docloop-metric">
+          <span class="docloop-metric__label">{isEn ? 'Legacy Files' : '待删遗留文件'}</span>
+          <strong class="docloop-metric__value" data-accent={snapshot.summary.legacyRemaining > 0 ? 'true' : 'false'}>
+            {snapshot.summary.legacyRemaining}
+          </strong>
+        </div>
+        <div class="docloop-metric">
+          <span class="docloop-metric__label">{isEn ? 'Check Health' : '校验状态'}</span>
+          <strong class="docloop-metric__value">
+            {snapshot.summary.errors}E / {snapshot.summary.warnings}W
+          </strong>
+        </div>
+      </section>
 
-  <h2 id="inbox">{isEn ? 'Review Inbox' : '待对齐收件箱'}</h2>
-  {inboxGroups.length === 0 ? (
-    <p>
-      {isEn
-        ? 'No draft or aligned proposals in the inbox. Run `docloop new <topic-path>/<slug>` to start one.'
-        : '当前收件箱暂无 draft / aligned 文档，可运行 `docloop new <topic-path>/<slug>` 新建。'}
-    </p>
-  ) : (
-    <div class="docloop-inbox-list">
-      {inboxGroups.map((group) => (
-        <section class="docloop-inbox-group">
-          <header class="docloop-inbox-group__head">
-            <code class="docloop-inbox-group__topic">{group.topic}</code>
-            <span class="docloop-inbox-group__meta">
-              {group.docs.length} {isEn ? 'doc(s)' : '篇文档'} · {group.totalPending}{' '}
-              {isEn ? 'pending feedback' : '条待处理反馈'}
-            </span>
-          </header>
-          <div class="docloop-desk-list">
-            {group.docs.map((doc) => (
-              <article class="docloop-desk-card">
-                <header class="docloop-desk-card__head">
-                  <span class={`docloop-status-pill docloop-status-pill--${doc.status}`}>
-                    {statusBadgeText(doc.status)}
-                  </span>
-                  <a class="docloop-desk-card__title" href={docHref(doc.id)}>{doc.title}</a>
-                  <span class="docloop-desk-card__meta">
-                    {doc.id} · {doc.updated}
-                  </span>
-                </header>
-                {doc.description && <p class="docloop-desk-card__desc">{doc.description}</p>}
-                <div class="docloop-desk-card__stats">
-                  <span>{isEn ? 'Pending feedback' : '待处理反馈'}：<strong>{doc.pendingCount}</strong></span>
-                  <span>{isEn ? 'Open asks' : '待拍板 ask'}：<strong>{doc.asks.length}</strong></span>
-                  <span>{isEn ? 'Decisions' : '决策块'}：<strong>{doc.decisions.length}</strong></span>
-                </div>
-                {doc.asks.length > 0 && (
-                  <div class="docloop-desk-card__asks">
-                    {doc.asks.map((ask) => (
-                      <a
-                        class="docloop-desk-ask-link"
-                        href={ask.id ? `${docHref(doc.id)}#${encodeURIComponent(ask.id)}` : docHref(doc.id)}
-                      >
-                        {ask.id ? `#${ask.id}` : 'ask'}：{ask.question || (isEn ? 'Open question' : '待拍板')}
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
-  )}
+      <h2 id="inbox">{isEn ? 'Review Inbox' : '待对齐收件箱'}</h2>
+      {inboxGroups.length === 0 ? (
+        <p>
+          {isEn
+            ? 'No draft or aligned proposals in the inbox. Run `docloop new <topic-path>/<slug>` to start one.'
+            : '当前收件箱暂无 draft / aligned 文档，可运行 `docloop new <topic-path>/<slug>` 新建。'}
+        </p>
+      ) : (
+        <div class="docloop-inbox-list">
+          {inboxGroups.map((group) => (
+            <section class="docloop-inbox-group">
+              <header class="docloop-inbox-group__head">
+                <code class="docloop-inbox-group__topic">{group.topic}</code>
+                <span class="docloop-inbox-group__meta">
+                  {group.docs.length} {isEn ? 'doc(s)' : '篇文档'} · {group.totalPending}{' '}
+                  {isEn ? 'pending feedback' : '条待处理反馈'}
+                </span>
+              </header>
+              <div class="docloop-desk-list">
+                {group.docs.map((doc) => (
+                  <article class="docloop-desk-card">
+                    <header class="docloop-desk-card__head">
+                      <span class={`docloop-status-pill docloop-status-pill--${doc.status}`}>
+                        {statusBadgeText(doc.status)}
+                      </span>
+                      <a class="docloop-desk-card__title" href={docHref(doc.id)}>{doc.title}</a>
+                      <span class="docloop-desk-card__meta">
+                        {doc.id} · {doc.updated}
+                      </span>
+                    </header>
+                    {doc.description && <p class="docloop-desk-card__desc">{doc.description}</p>}
+                    <div class="docloop-desk-card__stats">
+                      <span>{isEn ? 'Pending feedback' : '待处理反馈'}：<strong>{doc.pendingCount}</strong></span>
+                      <span>{isEn ? 'Open asks' : '待拍板 ask'}：<strong>{doc.asks.length}</strong></span>
+                      <span>{isEn ? 'Decisions' : '决策块'}：<strong>{doc.decisions.length}</strong></span>
+                    </div>
+                    {doc.asks.length > 0 && (
+                      <div class="docloop-desk-card__asks">
+                        {doc.asks.map((ask) => (
+                          <a
+                            class="docloop-desk-ask-link"
+                            href={ask.id ? `${docHref(doc.id)}#${encodeURIComponent(ask.id)}` : docHref(doc.id)}
+                          >
+                            {ask.id ? `#${ask.id}` : 'ask'}：{ask.question || (isEn ? 'Open question' : '待拍板')}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
 
-  <h2 id="pending-feedback">{isEn ? 'Pending Feedback' : '待处理反馈明细'}</h2>
-  {docsWithPending.length === 0 && orphanLogsWithPending.length === 0 ? (
-    <p>{isEn ? 'All feedback has been resolved.' : '所有页面反馈均已处理完毕。'}</p>
-  ) : (
-    <div class="docloop-desk-list">
-      {docsWithPending.map((doc) => (
-        <section class="docloop-desk-card">
-          <header class="docloop-desk-card__head">
-            <a class="docloop-desk-card__title" href={docHref(doc.id)}>{doc.title}</a>
-            <span class="docloop-desk-card__meta">{doc.pendingCount} {isEn ? 'pending' : '条待处理'}</span>
-          </header>
-          <ul class="docloop-desk-fb-list">
-            {doc.threads
-              .filter((t) => t.status === 'open')
-              .map((t) => (
-                <li>
-                  <a href={`${docHref(doc.id)}#${encodeURIComponent(t.anchor)}`}>#{t.anchor}</a>
-                  {t.orphaned && <span class="docloop-thread__badge docloop-thread__badge--orphan">{isEn ? 'orphaned' : '锚点已漂移'}</span>}
-                  {t.choice && <strong> [{t.choice}]</strong>}
-                  {' '}
-                  <span>{t.text}</span>
-                  <code class="docloop-desk-fb-id">{t.id}</code>
-                </li>
-              ))}
-          </ul>
-        </section>
-      ))}
-      {orphanLogsWithPending.map((orphan) => (
-        <section class="docloop-desk-card">
-          <header class="docloop-desk-card__head">
-            <span class="docloop-status-pill docloop-status-pill--superseded">
-              {isEn ? 'Missing doc' : '孤立日志（文档已迁移或删除）'}
-            </span>
-            <strong class="docloop-desk-card__title"><code>{orphan.docId}</code></strong>
-            <span class="docloop-desk-card__meta">{orphan.pendingCount} {isEn ? 'pending' : '条待处理'}</span>
-          </header>
-          <ul class="docloop-desk-fb-list">
-            {orphan.threads
-              .filter((t) => t.status === 'open')
-              .map((t) => (
-                <li>
-                  <code>#{t.anchor}</code>{' '}
-                  <span class="docloop-thread__badge docloop-thread__badge--orphan">
-                    {isEn ? 'orphaned log' : '孤立反馈'}
-                  </span>
-                  {t.choice && <strong> [{t.choice}]</strong>}
-                  {' '}
-                  {t.quote && <blockquote>{t.quote}</blockquote>}
-                  <span>{t.text}</span>
-                  <code class="docloop-desk-fb-id">{t.id}</code>
-                </li>
-              ))}
-          </ul>
-        </section>
-      ))}
-    </div>
+      <h2 id="pending-feedback">{isEn ? 'Pending Feedback' : '待处理反馈明细'}</h2>
+      {docsWithPending.length === 0 && orphanLogsWithPending.length === 0 ? (
+        <p>{isEn ? 'All feedback has been resolved.' : '所有页面反馈均已处理完毕。'}</p>
+      ) : (
+        <div class="docloop-desk-list">
+          {docsWithPending.map((doc) => (
+            <section class="docloop-desk-card">
+              <header class="docloop-desk-card__head">
+                <a class="docloop-desk-card__title" href={docHref(doc.id)}>{doc.title}</a>
+                <span class="docloop-desk-card__meta">{doc.pendingCount} {isEn ? 'pending' : '条待处理'}</span>
+              </header>
+              <ul class="docloop-desk-fb-list">
+                {doc.threads
+                  .filter((t) => t.status === 'open')
+                  .map((t) => (
+                    <li>
+                      <a href={`${docHref(doc.id)}#${encodeURIComponent(t.anchor)}`}>#{t.anchor}</a>
+                      {t.orphaned && <span class="docloop-thread__badge docloop-thread__badge--orphan">{isEn ? 'orphaned' : '锚点已漂移'}</span>}
+                      {t.choice && <strong> [{t.choice}]</strong>}
+                      {' '}
+                      <span>{t.text}</span>
+                      <code class="docloop-desk-fb-id">{t.id}</code>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+          {orphanLogsWithPending.map((orphan) => (
+            <section class="docloop-desk-card">
+              <header class="docloop-desk-card__head">
+                <span class="docloop-status-pill docloop-status-pill--superseded">
+                  {isEn ? 'Missing doc' : '孤立日志（文档已迁移或删除）'}
+                </span>
+                <strong class="docloop-desk-card__title"><code>{orphan.docId}</code></strong>
+                <span class="docloop-desk-card__meta">{orphan.pendingCount} {isEn ? 'pending' : '条待处理'}</span>
+              </header>
+              <ul class="docloop-desk-fb-list">
+                {orphan.threads
+                  .filter((t) => t.status === 'open')
+                  .map((t) => (
+                    <li>
+                      <code>#{t.anchor}</code>{' '}
+                      <span class="docloop-thread__badge docloop-thread__badge--orphan">
+                        {isEn ? 'orphaned log' : '孤立反馈'}
+                      </span>
+                      {t.choice && <strong> [{t.choice}]</strong>}
+                      {' '}
+                      {t.quote && <blockquote>{t.quote}</blockquote>}
+                      <span>{t.text}</span>
+                      <code class="docloop-desk-fb-id">{t.id}</code>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
   )}
 
   <h2 id="decision-log">{isEn ? 'Decision Log (ADR)' : '决策台账（ADR）'}</h2>
@@ -300,31 +319,35 @@ function decisionStatusText(status: string): string {
     </div>
   )}
 
-  <h2 id="legacy">{isEn ? 'Legacy Retirement & Health Checks' : '遗留代码清理与健康检查'}</h2>
-  {legacyDocs.length === 0 && checkIssues.length === 0 ? (
-    <p>{isEn ? 'No legacy retirement globs or check warnings.' : '无待清理的遗留代码或校验异常。'}</p>
-  ) : (
+  {!isProduction && (
     <>
-      {legacyDocs.length > 0 && (
-        <ul class="docloop-desk-legacy">
-          {legacyDocs.map((item) => (
-            <li>
-              <a href={docHref(item.doc)}>{item.doc}</a> ({statusBadgeText(item.status)}) →{' '}
-              {item.retires.map((g) => <code>{g}</code>)}
-            </li>
-          ))}
-        </ul>
-      )}
-      {checkIssues.length > 0 && (
-        <ul class="docloop-desk-issues">
-          {checkIssues.map((issue) => (
-            <li class={`docloop-desk-issue docloop-desk-issue--${issue.severity}`}>
-              <strong>{issue.severity.toUpperCase()}</strong> <code>[{issue.rule}]</code>{' '}
-              <a href={docHref(issue.doc)}>{issue.doc}</a>
-              {issue.line ? `:${issue.line}` : ''} — {issue.message}
-            </li>
-          ))}
-        </ul>
+      <h2 id="legacy">{isEn ? 'Legacy Retirement & Health Checks' : '遗留代码清理与健康检查'}</h2>
+      {legacyDocs.length === 0 && checkIssues.length === 0 ? (
+        <p>{isEn ? 'No legacy retirement globs or check warnings.' : '无待清理的遗留代码或校验异常。'}</p>
+      ) : (
+        <>
+          {legacyDocs.length > 0 && (
+            <ul class="docloop-desk-legacy">
+              {legacyDocs.map((item) => (
+                <li>
+                  <a href={docHref(item.doc)}>{item.doc}</a> ({statusBadgeText(item.status)}) →{' '}
+                  {item.retires.map((g) => <code>{g}</code>)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {checkIssues.length > 0 && (
+            <ul class="docloop-desk-issues">
+              {checkIssues.map((issue) => (
+                <li class={`docloop-desk-issue docloop-desk-issue--${issue.severity}`}>
+                  <strong>{issue.severity.toUpperCase()}</strong> <code>[{issue.rule}]</code>{' '}
+                  <a href={docHref(issue.doc)}>{issue.doc}</a>
+                  {issue.line ? `:${issue.line}` : ''} — {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </>
   )}

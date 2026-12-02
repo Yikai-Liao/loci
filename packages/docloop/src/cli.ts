@@ -224,8 +224,9 @@ async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Pr
     console.log(`   import docloop from 'docloop';`);
     console.log(`   // 在 starlight({ plugins: [docloop({ theme: 'sketch' })], ... }) 中注册插件（可选 theme: 'sketch' | 'plain' | './docloop-theme'）`);
     console.log(`\n2) src/content.config.ts:`);
+    console.log(`   import { docloopDocsLoader } from 'docloop/loaders';`);
     console.log(`   import { docloopSchema } from 'docloop/schema';`);
-    console.log(`   // schema: docsSchema({ extend: docloopSchema })`);
+    console.log(`   // loader: docloopDocsLoader(), schema: docsSchema({ extend: docloopSchema })`);
     console.log(`\n3) 在 starlight sidebar 中配置评审台与按主题折叠的目录分组：`);
     console.log(`   { label: '评审台 · Review Desk', link: '/docloop/' },`);
     console.log(`   { label: '架构与设计', items: [{ autogenerate: { directory: 'design', collapsed: true } }] },`);

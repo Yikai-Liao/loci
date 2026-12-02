@@ -9,8 +9,15 @@ sidebar:
 ---
 
 :::tldr
-在 CI 中运行 `docloop check` + `astro build`，并将构建产物发布到 **Cloudflare Pages**（每个 PR 独立分支别名预览）。预览站虽然是纯静态站点，仍内嵌了编译时的全部反馈记录，并支持一键复制为 Markdown 贴回 PR。
+在 CI 中运行 `docloop check` + `astro build`，配合 `DOCLOOP_MODE` 自动区分 **PR 预览态** 与 **生产展示态**：PR 预览保留 `draft`/`aligned` 草稿和嵌入反馈（支持一键复制为 Markdown），`main` 生产构建则从集合层排除未定稿文档、剥离反馈快照并隐藏评审悬浮控件。
 :::
+
+## 预览态 vs 生产态构建（`mode` / `DOCLOOP_MODE`）
+
+`docloop({ mode })` 支持显式配置或由环境自动推导（优先级：`options.mode` > `DOCLOOP_MODE` 环境变量 > `astro dev` 默认 `preview` / `astro build` 默认 `production`）：
+
+- **预览态（`preview`：`astro dev` 或 `DOCLOOP_MODE=preview astro build`）**：保留所有 `status: draft | aligned` 文档，侧栏显示状态徽章、内嵌 `.docloop/feedback/*.jsonl` 快照与批注/抽取控件，`/docloop/` 显示完整收件箱、待处理反馈、ADR 台账与遗留清理状态。
+- **生产态（`production`：无 `DOCLOOP_MODE=preview` 的 `astro build`）**：通过 `docloopDocsLoader()` 在 Astro 内容集合层过滤 `status: draft | aligned`（不生成对应 HTML 页面、侧栏或搜索索引），不内嵌反馈快照、不挂载页边批注与抽屉，`/docloop/` 收敛为仅展示已沉淀文档的公开 ADR 决策台账。
 
 ## 静态预览站点如何反馈？
 

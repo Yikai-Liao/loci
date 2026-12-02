@@ -124,20 +124,22 @@ export const onRequest = defineRouteMiddleware((context) => {
   const baseUrl = snapshot.baseUrl ?? '/';
   const isEn = isEnglishLocale(route.lang);
 
+  const isProduction = snapshot.buildMode === 'production' || snapshot.mode === 'production';
+
   applyBadges(route.sidebar as unknown as SidebarEntry[], docsById, docsByHref, baseUrl, isEn);
 
   const docId = docIdFromFilePath(route.entry.filePath, route.entry.id);
   const currentDoc = docsById.get(docId);
 
   const isDraftOrAligned = Boolean(
-    currentDoc && (currentDoc.status === 'draft' || currentDoc.status === 'aligned'),
+    !isProduction && currentDoc && (currentDoc.status === 'draft' || currentDoc.status === 'aligned'),
   );
-  const hasAnyNotes = Boolean(currentDoc && currentDoc.threads.length > 0);
+  const hasAnyNotes = Boolean(!isProduction && currentDoc && currentDoc.threads.length > 0);
   if (isDraftOrAligned || hasAnyNotes) {
     route.toc = undefined;
   }
 
-  if (currentDoc && !route.entry.data.banner) {
+  if (!isProduction && currentDoc && !route.entry.data.banner) {
     const dashboardHref = snapshot.dashboardRoute || '/docloop/';
     if (currentDoc.status === 'draft') {
       route.entry.data.banner = {
@@ -158,18 +160,36 @@ export const onRequest = defineRouteMiddleware((context) => {
           : `<strong>已替代历史文档</strong> — 该方案已被后续决策替代，仅保留追溯参考。<a href="${dashboardHref}">查看决策台账 →</a>`,
       };
     }
+  } else if (isProduction && currentDoc?.status === 'superseded' && !route.entry.data.banner) {
+    const dashboardHref = snapshot.dashboardRoute || '/docloop/';
+    route.entry.data.banner = {
+      content: isEn
+        ? `<strong>Superseded</strong> — Kept for historical reference. <a href="${dashboardHref}">View Decision Ledger →</a>`
+        : `<strong>已替代历史文档</strong> — 该方案已被后续决策替代，仅保留追溯参考。<a href="${dashboardHref}">查看决策台账 →</a>`,
+    };
   }
 
-  const pageData = {
-    docId: currentDoc ? currentDoc.id : null,
-    status: currentDoc ? currentDoc.status : 'stable',
-    mode: snapshot.mode,
-    locale: route.lang,
-    baseUrl,
-    dashboardRoute: snapshot.dashboardRoute,
-    anchors: currentDoc ? currentDoc.anchors : [],
-    threads: currentDoc ? currentDoc.threads : [],
-  };
+  const pageData = isProduction
+    ? {
+        docId: currentDoc ? currentDoc.id : null,
+        status: currentDoc ? currentDoc.status : 'stable',
+        mode: 'production',
+        locale: route.lang,
+        baseUrl,
+        dashboardRoute: snapshot.dashboardRoute,
+        anchors: [],
+        threads: [],
+      }
+    : {
+        docId: currentDoc ? currentDoc.id : null,
+        status: currentDoc ? currentDoc.status : 'stable',
+        mode: snapshot.mode,
+        locale: route.lang,
+        baseUrl,
+        dashboardRoute: snapshot.dashboardRoute,
+        anchors: currentDoc ? currentDoc.anchors : [],
+        threads: currentDoc ? currentDoc.threads : [],
+      };
 
   const safeJson = JSON.stringify(pageData).replace(/</g, '\\u003c');
   route.head.push({

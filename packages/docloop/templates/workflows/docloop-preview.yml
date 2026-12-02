@@ -42,7 +42,16 @@ jobs:
       - name: Run docloop check gate
         run: pnpm exec docloop check
 
-      - name: Build documentation site
+      - name: Build documentation site (PR preview includes drafts & feedback)
+        if: github.event_name == 'pull_request'
+        env:
+          DOCLOOP_MODE: preview
+        run: pnpm build
+
+      - name: Build documentation site (production excludes drafts & feedback)
+        if: github.event_name != 'pull_request'
+        env:
+          DOCLOOP_MODE: production
         run: pnpm build
 
       - name: Deploy PR preview to Cloudflare Pages
