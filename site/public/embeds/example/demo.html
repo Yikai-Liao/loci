@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>docloop 状态折叠演示</title>
+  <link rel="stylesheet" href="/docloop/tokens.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--dl-bg);
+      color: var(--dl-ink);
+      font-family: var(--dl-font-sans);
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    button {
+      padding: 6px 12px;
+      border: 1px solid var(--dl-border-strong);
+      border-radius: var(--dl-radius-sm);
+      background: var(--dl-surface);
+      color: var(--dl-ink);
+      cursor: pointer;
+      font: inherit;
+      font-size: 13px;
+    }
+    button.primary {
+      background: var(--dl-accent);
+      border-color: var(--dl-accent);
+      color: var(--dl-accent-ink);
+    }
+    .box {
+      padding: 12px;
+      border: 1px solid var(--dl-border);
+      border-radius: var(--dl-radius);
+      background: var(--dl-surface);
+      font-family: var(--dl-font-mono);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <button class="primary" id="add-comment" type="button">+ 追加 reviewer 批注</button>
+    <button id="add-resolve" type="button">✓ 追加 agent resolve</button>
+    <button id="reset" type="button">重置</button>
+  </div>
+  <div class="box" id="state">当前折叠状态：open=1, resolved=0</div>
+  <script>
+    let open = 1;
+    let resolved = 0;
+    const state = document.getElementById('state');
+    function render() {
+      state.textContent = `当前折叠状态：open=${open}, resolved=${resolved}（append-only JSONL fold 结果）`;
+    }
+    document.getElementById('add-comment').addEventListener('click', () => {
+      open += 1;
+      render();
+    });
+    document.getElementById('add-resolve').addEventListener('click', () => {
+      if (open > 0) {
+        open -= 1;
+        resolved += 1;
+        render();
+      }
+    });
+    document.getElementById('reset').addEventListener('click', () => {
+      open = 1;
+      resolved = 0;
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

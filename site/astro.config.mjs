@@ -30,6 +30,10 @@ export default defineConfig({
           label: '架构与决策',
           items: [{ autogenerate: { directory: 'design' } }],
         },
+        {
+          label: '指南与规范',
+          items: [{ autogenerate: { directory: 'guides' } }],
+        },
       ],
     }),
   ],

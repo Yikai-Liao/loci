@@ -150,7 +150,7 @@ Agent 直接读写 \`.md\`，站点自动渲染交互组件，零同步漂移。
     ],
     textEquivalent: '正式沉淀的决策记录，标明状态、原因与被替代的旧决策 ID。',
     checkRule: '#id 必填且跨全项目唯一（error）；status 仅限 proposed/accepted/superseded（error）；supersedes 指向的决策必须存在且状态为 superseded（error）。',
-    exampleSource: `:::decision[D1：单仓 Markdown 指令为唯一事实源]{#d1 status=accepted}
+    exampleSource: `:::decision[D1：单仓 Markdown 指令为唯一事实源]{#example-d1 status=accepted}
 所有设计草稿与稳定文档均直接以 \`.md\` 存在，Agent 读取源码即可获得完整决策上下文。
 :::`,
   },
@@ -299,7 +299,15 @@ export function generateSiteReferenceBody(): string {
     lines.push('');
     lines.push('**渲染效果：**');
     lines.push('');
-    lines.push(spec.exampleSource);
+    if (spec.name === 'ask') {
+      // Stable reference docs cannot contain live :::ask directives (enforced by docloop check),
+      // so we embed the equivalent rendered <docloop-ask> element directly for live preview.
+      lines.push(
+        `<docloop-ask class="docloop-block docloop-ask" data-docloop="ask" data-ask-id="example-feedback-format" data-question="反馈存储采用哪种格式？" id="example-feedback-format"><header class="docloop-block__head docloop-ask__head"><span class="docloop-eyebrow">待拍板 · #example-feedback-format</span><p class="docloop-ask__question">反馈存储采用哪种格式？</p></header><div class="docloop-ask__body"><ul><li>(推荐) 每篇文档一个 append-only JSONL — 与正文解耦，Git diff 冲突极少</li><li>直接写回 Markdown 注释 — 易污染正文且并发修改冲突大</li></ul></div></docloop-ask>`,
+      );
+    } else {
+      lines.push(spec.exampleSource);
+    }
     lines.push('');
   }
 

@@ -1,10 +1,27 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import {
   DIRECTIVE_VOCABULARY,
   DIRECTIVE_BY_NAME,
   generateSkillReferenceMarkdown,
   generateSiteReferenceBody,
 } from '../src/vocabulary.js';
+
+const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = path.resolve(PKG_ROOT, '../..');
+
+function extractReferenceBlock(markdown: string): string {
+  const start = '<!-- DOCLOOP:REFERENCE:START -->';
+  const end = '<!-- DOCLOOP:REFERENCE:END -->';
+  const s = markdown.indexOf(start);
+  const e = markdown.indexOf(end);
+  expect(s).toBeGreaterThan(-1);
+  expect(e).toBeGreaterThan(s);
+  return markdown.slice(s + start.length, e).trim();
+}
 
 describe('vocabulary', () => {
   it('defines exact v1 directive set', () => {
@@ -34,5 +51,27 @@ describe('vocabulary', () => {
     }
     expect(skillRef).toContain('mermaid');
     expect(siteRef).toContain('mermaid');
+  });
+
+  it('keeps SKILL.md and site components.md reference sections in sync with vocabulary.ts', async () => {
+    const skillMd = await fs.readFile(path.join(PKG_ROOT, 'skill/SKILL.md'), 'utf8');
+    expect(extractReferenceBlock(skillMd)).toBe(generateSkillReferenceMarkdown().trim());
+
+    const compMd = await fs.readFile(
+      path.join(REPO_ROOT, 'site/src/content/docs/guides/components.md'),
+      'utf8',
+    );
+    expect(extractReferenceBlock(compMd)).toBe(generateSiteReferenceBody().trim());
+  });
+
+  it('ships valid YAML GitHub workflow template', async () => {
+    const wfRaw = await fs.readFile(
+      path.join(PKG_ROOT, 'templates/workflows/docloop-preview.yml'),
+      'utf8',
+    );
+    const parsed = parseYaml(wfRaw) as Record<string, unknown>;
+    expect(parsed.name).toBe('Docs Check & PR Preview');
+    expect(wfRaw).toContain('docloop check');
+    expect(wfRaw).toContain('cloudflare/wrangler-action@v3');
   });
 });

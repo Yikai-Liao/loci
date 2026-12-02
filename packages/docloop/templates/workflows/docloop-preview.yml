@@ -1,0 +1,79 @@
+name: Docs Check & PR Preview
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '.docloop/**'
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  deployments: write
+  pull-requests: write
+
+jobs:
+  check-and-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run docloop check gate
+        run: npx docloop check --dir docs
+
+      - name: Build documentation site
+        run: pnpm --dir docs build
+
+      - name: Deploy PR preview to Cloudflare Pages
+        if: github.event_name == 'pull_request'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy docs/dist --project-name=project-docs --branch=${{ github.head_ref }}
+
+      - name: Deploy production docs to Cloudflare Pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy docs/dist --project-name=project-docs --branch=main
+
+      # 备选方案 1：Netlify PR Preview（取消注释并配置 NETLIFY_AUTH_TOKEN / NETLIFY_SITE_ID）
+      # - name: Deploy to Netlify
+      #   uses: nwtgck/actions-netlify@v3
+      #   with:
+      #     publish-dir: ./docs/dist
+      #     production-deploy: ${{ github.ref == 'refs/heads/main' }}
+      #     alias: pr-${{ github.event.pull_request.number }}
+      #   env:
+      #     NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      #     NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+
+      # 备选方案 2：GitHub Pages（仅主分支静态发布，不含每 PR 独立预览域名）
+      # - name: Upload Pages artifact
+      #   if: github.ref == 'refs/heads/main'
+      #   uses: actions/upload-pages-artifact@v3
+      #   with:
+      #     path: ./docs/dist
+      # - name: Deploy to GitHub Pages
+      #   if: github.ref == 'refs/heads/main'
+      #   uses: actions/deploy-pages@v4

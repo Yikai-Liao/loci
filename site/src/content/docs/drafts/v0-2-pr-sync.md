@@ -48,6 +48,10 @@ flowchart TD
 
 ## 风险与代价
 
+:::decision[保留单向拉取，暂不自动回写 PR 评论]{#d-sync-oneway status=proposed}
+v0.2 先打通从 PR 到 `.docloop/feedback/*.jsonl` 的拉取与 `resolve` 核销，不在 CI 自动在 PR 下刷回复，避免制造机器人噪音。
+:::
+
 :::risk[PR 行号锚点与文档标题锚点差异]
 PR 评论通常挂在文件行号而非页面 heading slug，若直接按行号映射容易在编辑后全部变成 orphaned；因此需在同步时从锚点链接 URL 解析 `#anchor`。
 :::

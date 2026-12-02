@@ -1,13 +1,202 @@
 ---
 name: docloop
-description: Use when proposing designs, trade-offs, architecture records, or plans larger than one screen so agent and human align in the project docs site instead of throwaway chat markdown.
+description: >-
+  当需要向人类提出超过约一屏的设计方案、架构提案、技术选型权衡，或沉淀长期决策/架构/复盘记录时使用。
+  在项目文档站草稿区用统一组件展示并与用户对齐，不再在聊天窗堆长篇 Markdown，也不在仓库留用完即删的 design.md / architecture.md。
 ---
 
-# docloop 协同工作流
+# docloop：从沟通对齐到长期沉淀
 
-（将在 M4 完善完整写作与协同规范；下方组件参考由 `packages/docloop/src/vocabulary.ts` 自动生成。）
+用项目文档站替代聊天窗口长文和一次性 `design.md`。同一份 `.md` 源码既是 Agent 读写的事实源，也是站点为人类渲染的校样页面。
+
+## 何时必须走 docloop（而非聊天长文）
+
+- 方案讨论、架构设计或技术取舍超过 **约一屏**；
+- 存在需要人类拍板的选型分歧（需要记录 `ask` 与最终 `decision`）；
+- 本次改动会替换或淘汰旧代码（需要用 `retires` 追踪删除责任）；
+- 完成后需要保留给人或后续 Agent 查阅的架构说明与决策台账。
+
+纯局部报错排查、单行小修或明确指令下的机械执行，直接动手即可，不需要新开草稿。
+
+## 完整协作闭环
+
+1. **建稿**：运行 `npx docloop new <slug> --title "<简洁标题>"` 在 `src/content/docs/drafts/` 创建草稿。
+2. **写作**：按下方写作规则填写草稿（首屏 `:::tldr`、结构图、对比与 `:::ask`、`:::risk`、`:::files`）。
+3. **邀审**：把预览 URL（例如 `http://localhost:4321/drafts/<slug>/`）和 **具体需要人类拍板的 1–3 个问题** 直接发给用户；不要让用户在整篇文字里猜你要他决定什么。
+4. **收反馈**：人类在网页标题旁批注或直接在 `:::ask` 选型提交后，运行 `npx docloop feedback` 拉取所有待处理条目（含引用文本、选项和锚点位置）。
+5. **修订并消项**：
+   - 修改正文回应意见，每处理完一条就执行 `npx docloop resolve <feedback-id> --note "<处理结论>"`；
+   - 将已拍板的 `:::ask` 替换为正式的 `:::decision[...]{#id status=accepted}`（若推翻旧决策，把旧决策改为 `status=superseded` 并在新决策加 `supersedes=old-id`）；
+   - 所有分歧收敛后，把 frontmatter `status` 改为 `aligned`。
+6. **实现与清旧**：按对齐方案写代码，删除 frontmatter `retires` 声明的废弃旧代码，更新 `code` 映射。
+7. **门禁与归档**：运行 `npx docloop check` 确认 `0 errors`（特别是 `retires` 已清理、`stable` 文档无残留 `ask`），执行 `npx docloop promote drafts/<slug> --to design/<slug>` 移出草稿区并清理反馈日志（历史保留在 Git）。
+
+## 写作铁律（降低阅读阻力，保护用户情绪）
+
+- **结论先行**：草稿必须以 `:::tldr` 开头，3 行写清结论、需拍板的问题锚点、核心代价。
+- **用户关心的点放第一屏**：不要从历史沿革或目录扫描讲起；第一屏必须让读者看懂“要做什么、影响谁、要我拍板什么”。
+- **主动暴露代价与不确定性**：用 `:::risk` 写清失败模式、迁移成本与回滚代价，严禁只写收益隐藏坑点。
+- **不迎合——带证据直说**：当用户提出的方案存在约束冲突、性能隐患或耦合代价时，直接用数据和代码位置指出，给出更好的替代项；不要顺从地把矛盾需求硬缝进去。
+- **每个 `:::ask` 控制在 ≤3 个选项**：并把推荐项放在第一条且以 `(推荐)` 开头，简明写清为什么推荐以及不选其他项的原因（超过 4 个选项会触发 `docloop check` 警告）。
+- **结构用图不用长文**：数据流、状态机和交互原型优先用 `mermaid` 代码块或 `::embed` 交互画布表达，文字只解释“为什么选这样”。
+- **一页一个决策主题**：如果出现第二个独立命题，另起一篇草稿，避免 3000 字巨型文档。
+- **首屏自洽、草稿通常 < 1500 字**：假设读者只愿意花 2 分钟审阅；代码细节放到 `:::files` 指向具体文件，不把大段源码贴进方案。
+- **不写过程日记**：禁止出现“首先我读取了 X 文件，然后我尝试了 Y 方法，最后我修改了 Z”的流水账。
+
+## 交互画布（`::embed`）规则
+
+当静态文字或 Mermaid 难以说清复杂界面原型、状态流转或交互细节时，可在站点 `public/embeds/<doc-id>/` 下生成独立 HTML 页面并用 `::embed` 嵌入：
+
+- **必须提供文字摘要**：`::embed[概括画布内容与结论的纯文本]{src="/embeds/<doc-id>/name.html" height=420}`；Agent 与无 JS 阅读器依赖这段文字理解画布，缺失摘要会被 `docloop check` 报错拦截。
+- **继承站点主题**：画布 HTML 头部必须引入 `<link rel="stylesheet" href="/docloop/tokens.css" />`，使用 `var(--dl-bg)`、`var(--dl-surface)`、`var(--dl-ink)`、`var(--dl-accent)`、`var(--dl-border)` 等 token，自动同步主站的浅色/暗色切换。
+- **控制高度与自包含**：不要加载外部 CDN 依赖；按内容设置合理 `height` 避免大块空白。
 
 ## 组件参考
 
 <!-- DOCLOOP:REFERENCE:START -->
+
+<!-- GENERATED FROM packages/docloop/src/vocabulary.ts — DO NOT EDIT MANUALLY -->
+
+### `tldr`（container）
+
+- **语法**：`:::tldr[可选标题]`
+- **用途**：首屏结论块：先说结论、需读者拍板的问题与核心代价。
+- **标签**：可选（可选标题（默认显示“一句话结论 / TL;DR”））
+- **文本等价**：Agent 与人类共读的开篇摘要，概括方案结论、待拍板问题与核心代价。
+- **校验规则**：草稿（drafts/ 下或 status=draft）建议以 :::tldr 开头，缺失时触发 warning。
+
+```markdown
+:::tldr
+**结论**：采用单仓 Markdown + remark 指令作为唯一事实源。
+**需决策**：确认目录生命周期划分（`#lifecycle`）。
+**代价**：团队需遵守 `docloop check` 门禁。
+:::
+```
+
+### `ask`（container）
+
+- **语法**：`:::ask[问题]{#id}`
+- **用途**：交互式待决问题卡片：向审阅者征求选型拍板与意见。
+- **标签**：必填（必填：明确具体的决策问题文本）
+- **属性**：
+  - `#id`（必填）：必填：文档内唯一锚点 ID，用于绑定反馈日志中的 answer/comment 事件
+- **文本等价**：向人类审阅者发起的决策询问；列表项为候选方案，以 `(推荐)` 或 `(recommended)` 开头表示推荐项。
+- **校验规则**：#id 与问题文本必填（error）；建议 ≤3 个选项，超过 4 个触发 warning；status=stable 的文档禁止保留 :::ask（error）。
+
+```markdown
+:::ask[反馈存储采用哪种格式？]{#feedback-format}
+- (推荐) 每篇文档一个 append-only JSONL — 与正文解耦，Git diff 冲突极少
+- 直接写回 Markdown 注释 — 易污染正文且并发修改冲突大
+:::
+```
+
+### `options`（container）
+
+- **语法**：`::::options`
+- **用途**：并排方案对比容器，内部嵌套多个 :::option 卡片（外层冒号数须多于内层）。
+- **标签**：可选（可选对比组标题）
+- **文本等价**：候选方案的横向对比容器，用于并列展示各方案的取舍。
+- **校验规则**：内部通常包含 2 个以上 :::option 子块（外层使用 ::::options，内层使用 :::option）。
+
+```markdown
+::::options
+:::option[Markdown + 指令]{chosen}
+Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
+:::
+:::option[MDX + 导出脚本]
+组件自由度高，但易出现 Agent 版与站点版漂移。
+:::
+::::
+```
+
+### `option`（container）
+
+- **语法**：`:::option[方案名称]{chosen?}`
+- **用途**：单个候选方案卡片，可标注 chosen 表示已选定。
+- **标签**：必填（方案标题）
+- **属性**：
+  - `chosen`（可选）：无值布尔属性，标记该方案为当前选定项
+- **文本等价**：单个候选方案说明；带 chosen 属性表示最终选定方案。
+- **校验规则**：通常作为 ::::options 的直接子块使用。
+
+```markdown
+:::option[方案 A]{chosen}
+明确收益、前提条件与放弃的替代品。
+:::
+```
+
+### `decision`（container）
+
+- **语法**：`:::decision[标题]{#id status=proposed|accepted|superseded supersedes=other-id}`
+- **用途**：带印章状态的架构决策记录（ADR），支持替代链追踪与锚点评论。
+- **标签**：必填（必填：决策标题）
+- **属性**：
+  - `#id`（必填）：必填：跨全项目唯一的决策 ID
+  - `status=proposed|accepted|superseded`（可选，默认 `proposed`）：决策状态
+  - `supersedes=other-id`（可选）：可选：被本决策替代的旧决策 ID
+- **文本等价**：正式沉淀的决策记录，标明状态、原因与被替代的旧决策 ID。
+- **校验规则**：#id 必填且跨全项目唯一（error）；status 仅限 proposed/accepted/superseded（error）；supersedes 指向的决策必须存在且状态为 superseded（error）。
+
+```markdown
+:::decision[D1：单仓 Markdown 指令为唯一事实源]{#example-d1 status=accepted}
+所有设计草稿与稳定文档均直接以 `.md` 存在，Agent 读取源码即可获得完整决策上下文。
+:::
+```
+
+### `risk`（container）
+
+- **语法**：`:::risk[风险标题]`
+- **用途**：主动暴露代价、边界条件与不确定性，避免 AI 一味报喜。
+- **标签**：可选（风险或代价摘要标题）
+- **文本等价**：代价与不确定性提示块，标明前提假设、失败模式与回滚方案。
+- **校验规则**：建议在每个方案草稿中显式列出主要风险。
+
+```markdown
+:::risk[大幅改写标题会导致锚点漂移]
+若修改了带有历史评论的标题文字，原有反馈会标记为 orphaned（仍可见，不会丢失），需在评审台核对。
+:::
+```
+
+### `embed`（leaf）
+
+- **语法**：`::embed[必填文字摘要]{src="/embeds/<doc-id>/x.html" height=480}`
+- **用途**：嵌入独立交互式 HTML 画布（流程图、状态机、UI 原型），继承站点明暗主题。
+- **标签**：必填（必填：给纯文本阅读者与 Agent 的文字摘要（同时用作 iframe title））
+- **属性**：
+  - `src="/embeds/<doc-id>/x.html"`（必填）：必填：位于站点 public/embeds/ 下的 HTML 文件路径
+  - `height=480`（可选，默认 `480`）：可选：画布高度（像素）
+- **文本等价**：交互式前端画布的文字等价描述；HTML 源码位于 public/embeds/，引入 /docloop/tokens.css 保持主题一致。
+- **校验规则**：文字摘要必填（error）；src 必填且对应 public/ 下的文件必须存在（error）。
+
+```markdown
+::embed[docloop 反馈折叠与静态回退交互画布]{src="/embeds/example/demo.html" height=360}
+```
+
+### `files`（container）
+
+- **语法**：`:::files`
+- **用途**：代码地图：将文档章节映射到仓库真实文件与职责，支持链接到代码库。
+- **标签**：可选（可选代码地图标题）
+- **文本等价**：仓库文件路径与职责列表，格式为 `- `path` — 职责说明`。
+- **校验规则**：列表中的文件路径在仓库中不存在时触发 warning。
+
+```markdown
+:::files
+- `packages/docloop/src/vocabulary.ts` — 指令词汇表唯一权威
+- `packages/docloop/src/check.ts` — 文档校验与 legacy 清理门禁
+:::
+```
+
+### `mermaid`（代码围栏）
+
+- **用途**：客户端懒加载 Mermaid 图表，仅在包含 mermaid 代码块的页面加载渲染脚本。
+- **校验规则**：无需额外配置；静态回退时显示原始 Mermaid 源码。
+
+```markdown
+```mermaid
+flowchart LR
+  Draft --> Aligned --> Stable
+```
+```
+
 <!-- DOCLOOP:REFERENCE:END -->
