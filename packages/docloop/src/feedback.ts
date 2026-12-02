@@ -1,3 +1,4 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -8,6 +9,8 @@ export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
 export const FEEDBACK_AUTHORS = ['reviewer', 'agent'] as const;
 export type FeedbackAuthor = (typeof FEEDBACK_AUTHORS)[number];
+
+export const DOC_EXTENSIONS_RE = /\.(md|mdx|markdown|mdown|mkdn|mkd|mdwn)$/i;
 
 export const feedbackEventSchema = z.object({
   id: z.string().min(1),
@@ -64,8 +67,59 @@ export interface FoldedFeedback {
 }
 
 export function normalizeDocId(docId: string): string {
-  const cleaned = docId.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\.(md|mdx|markdown)$/i, '');
+  const cleaned = docId
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(DOC_EXTENSIONS_RE, '');
   return cleaned || 'index';
+}
+
+/**
+ * Verifies that every existing path component under rootDir is within realpath(rootDir)
+ * and rejects symlinks escaping the trusted boundary.
+ */
+export async function assertSafePathWithinRoot(
+  rootDir: string,
+  targetPath: string,
+): Promise<string> {
+  const absRoot = path.resolve(rootDir);
+  const absTarget = path.resolve(targetPath);
+  if (absTarget !== absRoot && !absTarget.startsWith(absRoot + path.sep)) {
+    throw new Error(`Path escapes trusted root: "${targetPath}"`);
+  }
+
+  let realRoot: string;
+  try {
+    realRoot = await fs.realpath(absRoot);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      return absTarget;
+    }
+    throw err;
+  }
+
+  const rel = path.relative(absRoot, absTarget);
+  if (!rel) return realRoot;
+  const segments = rel.split(path.sep);
+  let current = absRoot;
+  for (const seg of segments) {
+    current = path.join(current, seg);
+    try {
+      const lstat = await fs.lstat(current);
+      if (lstat.isSymbolicLink()) {
+        const realCurrent = await fs.realpath(current);
+        if (realCurrent !== realRoot && !realCurrent.startsWith(realRoot + path.sep)) {
+          throw new Error(`Symlink escapes trusted root: "${current}" -> "${realCurrent}"`);
+        }
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        break;
+      }
+      throw err;
+    }
+  }
+  return absTarget;
 }
 
 /**
@@ -161,13 +215,58 @@ export function foldFeedback(
   return { doc, events, threads, pending, resolved };
 }
 
+export async function withDocloopLock<T>(
+  lockDir: string,
+  fn: () => Promise<T>,
+  timeoutMs = 5000,
+): Promise<T> {
+  await fs.mkdir(lockDir, { recursive: true });
+  const lockPath = path.join(lockDir, '.lock');
+  const deadline = Date.now() + timeoutMs;
+
+  while (true) {
+    try {
+      const handle = await fs.open(lockPath, 'wx');
+      try {
+        await handle.writeFile(JSON.stringify({ pid: process.pid, ts: Date.now() }));
+        return await fn();
+      } finally {
+        await handle.close();
+        await fs.unlink(lockPath).catch(() => {});
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST') throw err;
+      // Clear stale lock older than 30s
+      try {
+        const stat = await fs.stat(lockPath);
+        if (Date.now() - stat.mtimeMs > 30000) {
+          await fs.unlink(lockPath).catch(() => {});
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for docloop lock at ${lockPath}`);
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+}
+
 export async function readDocFeedback(
   feedbackDir: string,
   docId: string,
   validAnchors?: ReadonlySet<string>,
 ): Promise<FoldedFeedback & { errors: string[] }> {
   const logPath = resolveFeedbackLogPath(feedbackDir, docId);
+  await assertSafePathWithinRoot(feedbackDir, logPath);
   try {
+    const lstat = await fs.lstat(logPath);
+    if (lstat.isSymbolicLink()) {
+      throw new Error(`Refusing to read feedback symlink: ${logPath}`);
+    }
     const raw = await fs.readFile(logPath, 'utf8');
     const { events, errors } = parseFeedbackJsonl(raw);
     return { ...foldFeedback(docId, events, validAnchors), errors };
@@ -196,9 +295,22 @@ export async function appendFeedbackEvent(
     ref: input.ref,
     author: input.author ?? (input.kind === 'resolve' ? 'agent' : 'reviewer'),
   });
-  await fs.mkdir(path.dirname(logPath), { recursive: true });
-  await fs.appendFile(logPath, JSON.stringify(event) + '\n', 'utf8');
-  return event;
+
+  const lockRoot = path.dirname(path.resolve(feedbackDir));
+  return withDocloopLock(lockRoot, async () => {
+    await fs.mkdir(feedbackDir, { recursive: true });
+    await assertSafePathWithinRoot(feedbackDir, logPath);
+    await fs.mkdir(path.dirname(logPath), { recursive: true });
+    await assertSafePathWithinRoot(feedbackDir, logPath);
+    const flags = fsSync.constants.O_WRONLY | fsSync.constants.O_CREAT | fsSync.constants.O_APPEND | fsSync.constants.O_NOFOLLOW;
+    const handle = await fs.open(logPath, flags, 0o644);
+    try {
+      await handle.writeFile(JSON.stringify(event) + '\n', 'utf8');
+    } finally {
+      await handle.close();
+    }
+    return event;
+  });
 }
 
 export async function listFeedbackDocIds(feedbackDir: string): Promise<string[]> {
@@ -212,6 +324,7 @@ export async function listFeedbackDocIds(feedbackDir: string): Promise<string[]>
       throw err;
     }
     for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         await walk(path.join(dir, entry.name), prefix ? `${prefix}/${entry.name}` : entry.name);
       } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {

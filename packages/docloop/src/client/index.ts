@@ -54,6 +54,7 @@ function buildLabels(isEn: boolean) {
         submitComment: 'Submit Feedback',
         copyMd: 'Copy as Markdown',
         copied: 'Copied',
+        copyFailed: 'Clipboard unavailable — copy manually below:',
         cancel: 'Cancel',
         submitAnswer: 'Submit Decision',
         recommended: 'Recommended',
@@ -83,6 +84,7 @@ function buildLabels(isEn: boolean) {
         submitComment: '提交批注',
         copyMd: '复制为 Markdown',
         copied: '已复制',
+        copyFailed: '剪贴板写入被拦截，请手动全选复制以下内容：',
         cancel: '取消',
         submitAnswer: '提交拍板',
         recommended: '推荐',
@@ -217,23 +219,71 @@ function formatAllPendingMarkdown(docId: string | null, threads: FeedbackThread[
 }
 
 async function copyText(text: string, button: HTMLButtonElement, copiedLabel: string): Promise<void> {
+  let copied = false;
   try {
-    await navigator.clipboard.writeText(text);
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
   } catch {
+    copied = false;
+  }
+
+  if (!copied) {
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
+    try {
+      ta.focus();
+      ta.select();
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    } finally {
+      ta.remove();
+    }
   }
-  const orig = button.textContent ?? '';
-  button.textContent = copiedLabel;
-  setTimeout(() => {
-    button.textContent = orig;
-  }, 1500);
+
+  const host = button.parentElement ?? button;
+  const existingFallback = host.parentElement?.querySelector('.docloop-copy-fallback');
+
+  if (copied) {
+    existingFallback?.remove();
+    const orig = button.textContent ?? '';
+    button.textContent = copiedLabel;
+    setTimeout(() => {
+      button.textContent = orig;
+    }, 1500);
+    return;
+  }
+
+  const labels = buildLabels(isEnLocale(activeStore?.pageData.locale));
+  const fallback =
+    existingFallback ??
+    (() => {
+      const wrap = document.createElement('div');
+      wrap.className = 'docloop-copy-fallback';
+      const hint = document.createElement('div');
+      hint.className = 'docloop-copy-fallback__hint';
+      hint.textContent = labels.copyFailed;
+      const box = document.createElement('textarea');
+      box.className = 'docloop-copy-fallback__box';
+      box.readOnly = true;
+      box.rows = 5;
+      box.addEventListener('focus', () => box.select());
+      wrap.append(hint, box);
+      host.insertAdjacentElement('afterend', wrap);
+      return wrap;
+    })();
+
+  const box = fallback.querySelector<HTMLTextAreaElement>('.docloop-copy-fallback__box');
+  if (box) {
+    box.value = text;
+    box.focus();
+    box.select();
+  }
 }
 
 function renderThreadNodes(
@@ -453,34 +503,50 @@ class DocloopAskElement extends HTMLElement {
 
 class DocloopEmbedElement extends HTMLElement {
   private observer?: MutationObserver;
+  private onWindowMessage?: (ev: MessageEvent) => void;
 
   connectedCallback(): void {
     const iframe = this.querySelector<HTMLIFrameElement>('iframe.docloop-embed__frame');
     const bar = this.querySelector('.docloop-embed__bar');
     if (!iframe) return;
 
-    const syncThemeAndHeight = () => {
+    const currentTheme = (): 'light' | 'dark' => {
+      const explicit = document.documentElement.dataset.theme;
+      if (explicit === 'dark' || explicit === 'light') return explicit;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    };
+
+    const postTheme = () => {
       try {
-        const theme = document.documentElement.dataset.theme;
-        const doc = iframe.contentDocument?.documentElement;
-        if (doc && theme) {
-          doc.dataset.theme = theme;
-        }
-        const bodyH = iframe.contentDocument?.body?.scrollHeight ?? 0;
-        const minH = Number(this.dataset.height || 0);
-        if (bodyH > 0) {
-          const targetH = Math.max(minH, bodyH + 4);
-          iframe.style.height = `${targetH}px`;
-          iframe.height = String(targetH);
-        }
+        iframe.contentWindow?.postMessage({ type: 'docloop:theme', theme: currentTheme() }, '*');
       } catch {
-        // cross-origin guard
+        // ignore disconnected iframe
       }
     };
 
-    iframe.addEventListener('load', syncThemeAndHeight);
-    window.addEventListener('resize', syncThemeAndHeight);
-    this.observer = new MutationObserver(syncThemeAndHeight);
+    this.onWindowMessage = (ev: MessageEvent) => {
+      if (ev.source !== iframe.contentWindow) return;
+      const data = ev.data as { type?: unknown; height?: unknown } | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'docloop:ready') {
+        postTheme();
+        return;
+      }
+      if (data.type === 'docloop:resize') {
+        const rawH = Number(data.height);
+        if (!Number.isFinite(rawH) || rawH <= 0) return;
+        const minH = Number(this.dataset.height || 0);
+        const targetH = Math.min(2400, Math.max(minH, Math.ceil(rawH) + 4));
+        iframe.style.height = `${targetH}px`;
+        iframe.height = String(targetH);
+      }
+    };
+
+    window.addEventListener('message', this.onWindowMessage);
+    iframe.addEventListener('load', postTheme);
+    // Sync immediately in case the iframe finished loading before the custom element upgraded.
+    postTheme();
+    this.observer = new MutationObserver(postTheme);
     this.observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme'],
@@ -505,6 +571,9 @@ class DocloopEmbedElement extends HTMLElement {
 
   disconnectedCallback(): void {
     this.observer?.disconnect();
+    if (this.onWindowMessage) {
+      window.removeEventListener('message', this.onWindowMessage);
+    }
   }
 }
 

@@ -61,6 +61,27 @@
     </div>
   </div>
   <script>
+    function sendHeight() {
+      var h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'docloop:resize', height: h }, '*');
+      }
+    }
+    window.addEventListener('message', function (ev) {
+      if (ev.source !== window.parent || !ev.data || typeof ev.data !== 'object') return;
+      if (ev.data.type === 'docloop:theme' && (ev.data.theme === 'light' || ev.data.theme === 'dark')) {
+        document.documentElement.dataset.theme = ev.data.theme;
+        sendHeight();
+      }
+    });
+    window.addEventListener('load', function () {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'docloop:ready' }, '*');
+      }
+      sendHeight();
+    });
+    window.addEventListener('resize', sendHeight);
+
     const out = document.getElementById('jsonl-out');
     let count = 0;
     document.getElementById('sim-btn').addEventListener('click', () => {
@@ -73,6 +94,7 @@
         author: 'reviewer'
       });
       out.textContent = (out.textContent === '等待触发…' ? '' : out.textContent + '\n') + line;
+      sendHeight();
     });
   </script>
 </body>

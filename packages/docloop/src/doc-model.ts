@@ -53,6 +53,7 @@ export interface DocFileRef {
 
 export interface DocBlock {
   kind: string;
+  nodeType: 'containerDirective' | 'leafDirective';
   label: string;
   attrs: Record<string, string | null | undefined>;
   line: number;
@@ -63,7 +64,8 @@ export interface ParsedDoc {
   path: string;
   raw: string;
   rawFrontmatter: Record<string, unknown>;
-  frontmatter: DocloopFrontmatter & Record<string, unknown>;
+  frontmatter: DocloopFrontmatter;
+  frontmatterValid: boolean;
   frontmatterErrors: string[];
   headings: DocHeading[];
   blocks: DocBlock[];
@@ -147,7 +149,6 @@ export function parseFilesList(bodyChildren: Content[], fallbackLine: number): D
     for (const item of (child as List).children) {
       const line = item.position?.start?.line ?? fallbackLine;
       let filePath = '';
-      // Find first inlineCode in item
       visit(item, 'inlineCode', (codeNode) => {
         if (!filePath && typeof codeNode.value === 'string') {
           filePath = codeNode.value.trim();
@@ -155,7 +156,6 @@ export function parseFilesList(bodyChildren: Content[], fallbackLine: number): D
       });
       const fullText = toString(item).trim();
       if (!filePath) {
-        // Fallback: split on em-dash / hyphen / colon
         const m = fullText.match(/^([^\s—:-]+)\s*(?:—|--|-|:)\s*(.*)$/);
         if (m) {
           refs.push({ path: m[1].trim(), role: m[2].trim(), line });
@@ -172,17 +172,15 @@ export function parseFilesList(bodyChildren: Content[], fallbackLine: number): D
   return refs;
 }
 
-const processor = unified()
+export const docMarkdownProcessor = unified()
   .use(remarkParse)
   .use(remarkFrontmatter, ['yaml'])
   .use(remarkGfm)
   .use(remarkDirective);
 
 export function parseDoc(raw: string, opts: { id: string; path: string }): ParsedDoc {
-  const tree = processor.parse(raw) as Root;
-  // Run remarkDirective's parser/transformer only if needed — remarkParse with remarkDirective already attaches micromark extensions during parse()!
-  // Still call runSync cleanly for any remark transformations if attached.
-  processor.runSync(tree);
+  const tree = docMarkdownProcessor.parse(raw) as Root;
+  docMarkdownProcessor.runSync(tree);
 
   let rawFrontmatter: Record<string, unknown> = {};
   const frontmatterErrors: string[] = [];
@@ -206,16 +204,32 @@ export function parseDoc(raw: string, opts: { id: string; path: string }): Parse
   }
 
   const schemaResult = docloopSchema.safeParse(rawFrontmatter);
-  let frontmatter: DocloopFrontmatter & Record<string, unknown>;
+  let frontmatter: DocloopFrontmatter;
+  let frontmatterValid = false;
   if (schemaResult.success) {
-    frontmatter = { ...rawFrontmatter, ...schemaResult.data };
+    frontmatter = schemaResult.data;
+    frontmatterValid = frontmatterErrors.length === 0;
   } else {
     for (const issue of schemaResult.error.issues) {
       frontmatterErrors.push(
         `frontmatter.${issue.path.join('.') || 'root'}: ${issue.message}`,
       );
     }
-    frontmatter = { ...rawFrontmatter, status: 'stable' };
+    // Keep strictly typed per-field defaults when full schema fails so one bad field doesn't suppress checks on others (e.g. retires)
+    const fallbackStatus = docloopSchema.shape.status.safeParse(rawFrontmatter.status);
+    const fallbackKind = docloopSchema.shape.kind.safeParse(rawFrontmatter.kind);
+    const fallbackRetires = docloopSchema.shape.retires.safeParse(rawFrontmatter.retires);
+    const fallbackCode = docloopSchema.shape.code.safeParse(rawFrontmatter.code);
+    const fallbackSupersedes = docloopSchema.shape.supersedes.safeParse(rawFrontmatter.supersedes);
+    const fallbackUpdated = docloopSchema.shape.updated.safeParse(rawFrontmatter.updated);
+    frontmatter = {
+      status: fallbackStatus.success ? fallbackStatus.data : 'stable',
+      kind: fallbackKind.success ? fallbackKind.data : undefined,
+      retires: fallbackRetires.success ? fallbackRetires.data : undefined,
+      code: fallbackCode.success ? fallbackCode.data : undefined,
+      supersedes: fallbackSupersedes.success ? fallbackSupersedes.data : undefined,
+      updated: fallbackUpdated.success ? fallbackUpdated.data : undefined,
+    };
   }
 
   const slugger = new GithubSlugger();
@@ -262,14 +276,20 @@ export function parseDoc(raw: string, opts: { id: string; path: string }): Parse
       return;
     }
 
-    if (!isDirectiveNode(node)) return;
+    if (!isDirectiveNode(node) || node.type === 'textDirective') return;
     if (!DIRECTIVE_BY_NAME.has(node.name)) return;
 
     const line = node.position?.start?.line ?? 1;
     const attrs = { ...(node.attributes ?? {}) };
     const { label, bodyChildren } = extractDirectiveLabel(node);
 
-    blocks.push({ kind: node.name, label, attrs, line });
+    blocks.push({
+      kind: node.name,
+      nodeType: node.type,
+      label,
+      attrs,
+      line,
+    });
 
     if (node.name === 'ask') {
       const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : undefined;
@@ -314,6 +334,7 @@ export function parseDoc(raw: string, opts: { id: string; path: string }): Parse
     raw,
     rawFrontmatter,
     frontmatter,
+    frontmatterValid,
     frontmatterErrors,
     headings,
     blocks,

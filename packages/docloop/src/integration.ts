@@ -10,7 +10,14 @@ import {
   satteriDocloopPlugin,
   type DocloopRepoConfig,
 } from './remark.js';
-import { loadProject } from './project.js';
+import {
+  DOC_EXTENSIONS,
+  docHrefFromId,
+  docIdFromFilePath,
+  loadProject,
+  loadSingleDoc,
+} from './project.js';
+import { parseDoc } from './doc-model.js';
 import { checkProject, collectAllDecisions, getLegacySummary } from './check.js';
 import {
   appendFeedbackEvent,
@@ -33,45 +40,125 @@ function getPackageRoot(): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 }
 
+function prefixBase(href: string, base: string | undefined): string {
+  const b = (base ?? '/').replace(/\/+$/, '');
+  if (!b) return href;
+  return href === '/' ? `${b}/` : `${b}${href}`;
+}
+
+function collectDecisionHrefsSync(siteRoot: string, baseUrl: string | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  const docsDir = path.join(siteRoot, 'src/content/docs');
+  if (!fsSync.existsSync(docsDir)) return map;
+
+  let docsReal: string;
+  try {
+    docsReal = fsSync.realpathSync(docsDir);
+  } catch {
+    return map;
+  }
+
+  const extSet = new Set<string>(DOC_EXTENSIONS.map((e) => `.${e}`));
+
+  const walk = (dir: string) => {
+    let entries: fsSync.Dirent[];
+    try {
+      entries = fsSync.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('_')) continue;
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        walk(fullPath);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!extSet.has(ext)) continue;
+      try {
+        const real = fsSync.realpathSync(fullPath);
+        const rel = path.relative(docsReal, real);
+        if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+        const raw = fsSync.readFileSync(real, 'utf8');
+        const id = docIdFromFilePath(fullPath, docsDir);
+        const parsed = parseDoc(raw, { id, path: fullPath });
+        const customSlug =
+          typeof parsed.rawFrontmatter.slug === 'string' && parsed.rawFrontmatter.slug.trim()
+            ? parsed.rawFrontmatter.slug.trim()
+            : undefined;
+        const baseHref = prefixBase(docHrefFromId(id, customSlug), baseUrl);
+        for (const d of parsed.decisions) {
+          if (d.id && !map.has(d.id)) {
+            map.set(d.id, `${baseHref}#${encodeURIComponent(d.id)}`);
+          }
+        }
+      } catch {
+        // skip unreadable doc while building cross-link map
+      }
+    }
+  };
+
+  walk(docsDir);
+  return map;
+}
+
 async function readSnapshot(
   siteRoot: string,
   command: 'dev' | 'build' | 'preview' | 'sync',
   options: DocloopPluginOptions,
+  baseUrl?: string,
 ) {
   const project = await loadProject(siteRoot);
   const check = await checkProject(project);
   const decisions = collectAllDecisions(project);
   const legacy = getLegacySummary(project.docs);
 
-  const docs = project.docs.map((item) => ({
-    id: item.doc.id,
-    relPath: item.relPath,
-    title: String(item.doc.rawFrontmatter.title ?? item.doc.id),
-    description: item.doc.rawFrontmatter.description
-      ? String(item.doc.rawFrontmatter.description)
-      : undefined,
-    status: item.doc.frontmatter.status,
-    kind: item.doc.frontmatter.kind,
-    isDraftDir: item.isDraftDir,
-    updated: item.doc.frontmatter.updated
-      ? item.doc.frontmatter.updated.toISOString().slice(0, 10)
-      : new Date(item.mtimeMs).toISOString().slice(0, 10),
-    retires: item.doc.frontmatter.retires ?? [],
-    code: item.doc.frontmatter.code ?? [],
-    supersedes: item.doc.frontmatter.supersedes ?? [],
-    anchors: [...item.doc.anchors],
-    headings: item.doc.headings,
-    asks: item.doc.asks,
-    decisions: item.doc.decisions,
-    pendingCount: item.feedback.pending.length,
-    resolvedCount: item.feedback.resolved.length,
-    threads: item.feedback.threads,
-  }));
+  const docs = project.docs.map((item) => {
+    const customSlug =
+      typeof item.doc.rawFrontmatter.slug === 'string' && item.doc.rawFrontmatter.slug.trim()
+        ? item.doc.rawFrontmatter.slug.trim()
+        : undefined;
+    const rawUpdated = item.doc.frontmatter.updated;
+    const updatedDate =
+      rawUpdated instanceof Date && !Number.isNaN(rawUpdated.getTime())
+        ? rawUpdated
+        : new Date(item.mtimeMs);
+    return {
+      id: item.doc.id,
+      slug: customSlug,
+      href: prefixBase(docHrefFromId(item.doc.id, customSlug), baseUrl),
+      relPath: item.relPath,
+      title: String(item.doc.rawFrontmatter.title ?? item.doc.id),
+      description: item.doc.rawFrontmatter.description
+        ? String(item.doc.rawFrontmatter.description)
+        : undefined,
+      status: item.doc.frontmatter.status,
+      kind: item.doc.frontmatter.kind,
+      isDraftDir: item.isDraftDir,
+      updated: updatedDate.toISOString().slice(0, 10),
+      retires: item.doc.frontmatter.retires ?? [],
+      code: item.doc.frontmatter.code ?? [],
+      supersedes: item.doc.frontmatter.supersedes ?? [],
+      anchors: [...item.doc.anchors],
+      headings: item.doc.headings,
+      asks: item.doc.asks,
+      decisions: item.doc.decisions,
+      pendingCount: item.feedback.pending.length,
+      resolvedCount: item.feedback.resolved.length,
+      threads: item.feedback.threads,
+    };
+  });
+
+  const rawDashboardRoute = (options.dashboardRoute ?? 'docloop').replace(/^\/+|\/+$/g, '') || 'docloop';
 
   return {
     mode: command === 'dev' ? 'dev' : 'static',
     locale: options.locale ?? 'zh-CN',
-    dashboardRoute: options.dashboardRoute ?? '/docloop/',
+    baseUrl: baseUrl ?? '/',
+    dashboardRoute: prefixBase(`/${rawDashboardRoute}/`, baseUrl),
     repo: options.repo ?? null,
     summary: check.summary,
     issues: check.issues,
@@ -92,12 +179,56 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, maxBytes = 1024 * 1024): Promise<string> {
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new BodyTooLargeError('Request body too large');
+    }
+    chunks.push(buf);
   }
   return Buffer.concat(chunks).toString('utf8');
+}
+
+class BodyTooLargeError extends Error {}
+
+function isSameOriginPostRequest(req: IncomingMessage): { ok: true } | { ok: false; status: number; error: string } {
+  const secFetchSite = req.headers['sec-fetch-site'];
+  if (typeof secFetchSite === 'string' && secFetchSite !== 'same-origin') {
+    return { ok: false, status: 403, error: 'Cross-site request rejected' };
+  }
+
+  const host = req.headers.host;
+  const origin = req.headers.origin;
+  if (typeof origin === 'string') {
+    try {
+      const originUrl = new URL(origin);
+      if (!host || originUrl.host !== host) {
+        return { ok: false, status: 403, error: 'Cross-origin request rejected' };
+      }
+    } catch {
+      return { ok: false, status: 403, error: 'Invalid Origin header' };
+    }
+  } else if (typeof req.headers.referer === 'string') {
+    try {
+      const refererUrl = new URL(req.headers.referer);
+      if (!host || refererUrl.host !== host) {
+        return { ok: false, status: 403, error: 'Cross-origin referer rejected' };
+      }
+    } catch {
+      return { ok: false, status: 403, error: 'Invalid Referer header' };
+    }
+  }
+
+  const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    return { ok: false, status: 415, error: 'Content-Type must be application/json' };
+  }
+
+  return { ok: true };
 }
 
 export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
@@ -124,6 +255,20 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
           order: 'pre',
         });
 
+        let decisionHrefDirty = true;
+        let decisionHrefCache = new Map<string, string>();
+        let cachedSiteRoot = '';
+        let cachedBaseUrl: string | undefined;
+
+        const resolveDecisionHref = (decisionId: string): string | undefined => {
+          if (!cachedSiteRoot) return undefined;
+          if (decisionHrefDirty) {
+            decisionHrefCache = collectDecisionHrefsSync(cachedSiteRoot, cachedBaseUrl);
+            decisionHrefDirty = false;
+          }
+          return decisionHrefCache.get(decisionId);
+        };
+
         const integration: AstroIntegration = {
           name: 'docloop-astro-integration',
           hooks: {
@@ -133,6 +278,10 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                 | undefined;
 
               const defaultLang = astroConfig.i18n?.defaultLocale || 'zh-CN';
+              const siteRoot = fileURLToPath(astroConfig.root);
+              cachedSiteRoot = siteRoot;
+              cachedBaseUrl = astroConfig.base;
+              decisionHrefDirty = true;
 
               if (processor?.name === 'satteri' && Array.isArray(processor.options?.mdastPlugins)) {
                 processor.options.mdastPlugins.push(
@@ -145,7 +294,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                         // fallback to defaultLang
                       }
                     }
-                    return { repo: options.repo, locale };
+                    return { repo: options.repo, locale, resolveDecisionHref };
                   }),
                 );
               } else if (
@@ -154,13 +303,13 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
               ) {
                 processor.options.remarkPlugins.push([
                   remarkDocloop,
-                  { repo: options.repo, locale: defaultLang },
+                  { repo: options.repo, locale: defaultLang, resolveDecisionHref },
                 ]);
               } else {
                 updateAstroConfig({
                   markdown: {
                     remarkPlugins: [
-                      [remarkDocloop, { repo: options.repo, locale: defaultLang }],
+                      [remarkDocloop, { repo: options.repo, locale: defaultLang, resolveDecisionHref }],
                     ],
                   },
                 });
@@ -175,7 +324,6 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
 
               injectScript('page', "import 'docloop/client';");
 
-              const siteRoot = fileURLToPath(astroConfig.root);
               updateAstroConfig({
                 vite: {
                   optimizeDeps:
@@ -201,10 +349,15 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                             : undefined) ||
                           astroConfig.i18n?.defaultLocale ||
                           'zh-CN';
-                        const snapshot = await readSnapshot(siteRoot, command, {
-                          ...options,
-                          locale: options.locale ?? defaultLocale,
-                        });
+                        const snapshot = await readSnapshot(
+                          siteRoot,
+                          command,
+                          {
+                            ...options,
+                            locale: options.locale ?? defaultLocale,
+                          },
+                          astroConfig.base,
+                        );
                         return `export const snapshot = ${JSON.stringify(snapshot)};\nexport default snapshot;`;
                       },
                       configureServer(server) {
@@ -212,6 +365,9 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                         const docsDir = path.join(siteRoot, 'src/content/docs');
                         server.watcher.add([feedbackDir, docsDir]);
                         const invalidate = (changedPath: string) => {
+                          if (changedPath.startsWith(docsDir)) {
+                            decisionHrefDirty = true;
+                          }
                           if (
                             changedPath.startsWith(feedbackDir) ||
                             changedPath.startsWith(docsDir)
@@ -262,28 +418,30 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
 
                 try {
                   if (req.method === 'GET') {
-                    const docParam = reqUrl.searchParams.get('doc') ?? '';
-                    const docId = normalizeDocId(docParam);
-                    const project = await loadProject(siteRoot);
-                    const target = project.docsById.get(docId);
-                    if (!target) {
+                    const rawDoc = reqUrl.searchParams.get('doc') ?? '';
+                    if (!rawDoc || rawDoc.includes('..') || rawDoc.includes('\\') || rawDoc.includes('\0')) {
+                      return sendJson(res, 400, { error: 'Invalid doc parameter' });
+                    }
+                    const docId = normalizeDocId(rawDoc);
+                    const single = await loadSingleDoc(siteRoot, docId);
+                    if (!single) {
                       return sendJson(res, 404, { error: `Unknown doc: ${docId}` });
                     }
-                    const folded = await readDocFeedback(
-                      project.feedbackDir,
-                      docId,
-                      target.doc.anchors,
-                    );
                     return sendJson(res, 200, {
                       doc: docId,
-                      anchors: [...target.doc.anchors],
-                      threads: folded.threads,
-                      pendingCount: folded.pending.length,
-                      resolvedCount: folded.resolved.length,
+                      anchors: [...single.loaded.doc.anchors],
+                      threads: single.loaded.feedback.threads,
+                      pendingCount: single.loaded.feedback.pending.length,
+                      resolvedCount: single.loaded.feedback.resolved.length,
                     });
                   }
 
                   if (req.method === 'POST') {
+                    const originCheck = isSameOriginPostRequest(req);
+                    if (!originCheck.ok) {
+                      return sendJson(res, originCheck.status, { error: originCheck.error });
+                    }
+
                     const rawBody = await readBody(req);
                     let payload: Record<string, unknown>;
                     try {
@@ -297,9 +455,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       return sendJson(res, 400, { error: 'Invalid doc parameter' });
                     }
                     const docId = normalizeDocId(rawDoc);
-                    const project = await loadProject(siteRoot);
-                    const target = project.docsById.get(docId);
-                    if (!target) {
+                    const single = await loadSingleDoc(siteRoot, docId);
+                    if (!single) {
                       return sendJson(res, 404, { error: `Document not found: ${docId}` });
                     }
 
@@ -319,7 +476,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       return sendJson(res, 400, { error: 'Answer must include a choice' });
                     }
 
-                    const event = await appendFeedbackEvent(project.feedbackDir, {
+                    const event = await appendFeedbackEvent(single.feedbackDir, {
                       doc: docId,
                       anchor,
                       kind,
@@ -333,15 +490,18 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                     if (mod) server.moduleGraph.invalidateModule(mod);
 
                     const folded = await readDocFeedback(
-                      project.feedbackDir,
+                      single.feedbackDir,
                       docId,
-                      target.doc.anchors,
+                      single.loaded.doc.anchors,
                     );
                     return sendJson(res, 201, { event, folded });
                   }
 
                   return sendJson(res, 405, { error: 'Method not allowed' });
                 } catch (err) {
+                  if (err instanceof BodyTooLargeError) {
+                    return sendJson(res, 413, { error: err.message });
+                  }
                   return sendJson(res, 400, {
                     error: err instanceof Error ? err.message : String(err),
                   });

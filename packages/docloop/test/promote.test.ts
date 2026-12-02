@@ -101,4 +101,77 @@ describe('promoteDoc', () => {
     expect(coreDoc).toContain('(/design/feature-a/)');
     expect(coreDoc).not.toContain('(/drafts/feature-a/)');
   });
+
+  it('blocks promote on remaining retires or malformed JSONL, aborts cleanly on embed conflict, and rewrites links AST-safely', async () => {
+    const { repoRoot, siteRoot } = await makeTempRepoCopy();
+
+    // Resolve fb_open_1 cleanly first
+    await appendFeedbackEvent(path.join(siteRoot, '.docloop/feedback'), {
+      doc: 'drafts/feature-a',
+      anchor: '架构交互',
+      kind: 'resolve',
+      ref: 'fb_open_1',
+      text: 'ok',
+      author: 'agent',
+    });
+
+    // 1. Retires still matching must block promote (status becomes stable -> error)
+    await fs.writeFile(path.join(repoRoot, 'src/legacy-old.js'), 'legacy', 'utf8');
+    const draftPath = path.join(siteRoot, 'src/content/docs/drafts/feature-a.md');
+    const draftOrig = await fs.readFile(draftPath, 'utf8');
+    await fs.writeFile(
+      draftPath,
+      draftOrig.replace('status: aligned', 'status: aligned\nretires:\n  - src/legacy-old.js'),
+      'utf8',
+    );
+    await expect(promoteDoc(siteRoot, 'drafts/feature-a', 'design/feature-a')).rejects.toThrow(
+      /legacy\/retires-remaining|stable/,
+    );
+    // Clean up legacy & retires
+    await fs.rm(path.join(repoRoot, 'src/legacy-old.js'));
+    await fs.writeFile(draftPath, draftOrig, 'utf8');
+
+    // 2. Corrupt JSONL must block promote
+    const fbLogPath = path.join(siteRoot, '.docloop/feedback/drafts/feature-a.jsonl');
+    const fbBackup = await fs.readFile(fbLogPath, 'utf8');
+    await fs.appendFile(fbLogPath, '{broken json\n', 'utf8');
+    await expect(promoteDoc(siteRoot, 'drafts/feature-a', 'design/feature-a')).rejects.toThrow(
+      /malformed line/,
+    );
+    await fs.writeFile(fbLogPath, fbBackup, 'utf8');
+
+    // 3. Target embed dir collision aborts before deleting source draft or feedback log
+    const conflictEmbedDir = path.join(siteRoot, 'public/embeds/design/feature-a');
+    await fs.mkdir(conflictEmbedDir, { recursive: true });
+    await fs.writeFile(path.join(conflictEmbedDir, 'existing.html'), '<h1>exists</h1>', 'utf8');
+    await expect(promoteDoc(siteRoot, 'drafts/feature-a', 'design/feature-a')).rejects.toThrow(
+      /embed directory already exists/,
+    );
+    await expect(fs.access(draftPath)).resolves.toBeUndefined();
+    await expect(fs.access(fbLogPath)).resolves.toBeUndefined();
+    await fs.rm(conflictEmbedDir, { recursive: true, force: true });
+
+    // 4. Add fenced code + reference link in design/core.md to verify AST rewriting preserves code
+    const corePath = path.join(siteRoot, 'src/content/docs/design/core.md');
+    await fs.appendFile(
+      corePath,
+      `
+参阅 [ref-link][draft-ref] 以及 \`/drafts/feature-a/\` 内联代码。
+
+\`\`\`bash
+echo "keep /drafts/feature-a/ inside code block"
+\`\`\`
+
+[draft-ref]: /drafts/feature-a/#section
+`,
+      'utf8',
+    );
+
+    const ok = await promoteDoc(siteRoot, 'drafts/feature-a', 'design/feature-a');
+    expect(ok.rewrittenDocs).toEqual(['design/core']);
+    const coreAfter = await fs.readFile(corePath, 'utf8');
+    expect(coreAfter).toContain('[draft-ref]: /design/feature-a/#section');
+    expect(coreAfter).toContain('`/drafts/feature-a/`');
+    expect(coreAfter).toContain('echo "keep /drafts/feature-a/ inside code block"');
+  });
 });

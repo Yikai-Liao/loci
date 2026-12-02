@@ -48,7 +48,20 @@ description: >-
 当静态文字或 Mermaid 难以说清复杂界面原型、状态流转或交互细节时，可在站点 `public/embeds/<doc-id>/` 下生成独立 HTML 页面并用 `::embed` 嵌入：
 
 - **必须提供文字摘要**：`::embed[概括画布内容与结论的纯文本]{src="/embeds/<doc-id>/name.html" height=420}`；Agent 与无 JS 阅读器依赖这段文字理解画布，缺失摘要会被 `docloop check` 报错拦截。
-- **继承站点主题**：画布 HTML 头部必须引入 `<link rel="stylesheet" href="/docloop/tokens.css" />`，使用 `var(--dl-bg)`、`var(--dl-surface)`、`var(--dl-ink)`、`var(--dl-accent)`、`var(--dl-border)` 等 token，自动同步主站的浅色/暗色切换。
+- **继承站点主题与自适应高度（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/tokens.css" />`，使用 `var(--dl-bg)`、`var(--dl-surface)`、`var(--dl-ink)`、`var(--dl-accent)`、`var(--dl-border)` 等 token。由于 `::embed` 以 `sandbox="allow-scripts"` 隔离运行（不开放 `allow-same-origin`），画布通过 `postMessage` 与主站同步明暗主题与高度：
+  ```js
+  function sendHeight() {
+    window.parent.postMessage({ type: 'docloop:resize', height: document.documentElement.scrollHeight }, '*');
+  }
+  window.addEventListener('message', (ev) => {
+    if (ev.source === window.parent && ev.data?.type === 'docloop:theme') {
+      document.documentElement.dataset.theme = ev.data.theme;
+      sendHeight();
+    }
+  });
+  window.parent.postMessage({ type: 'docloop:ready' }, '*');
+  sendHeight();
+  ```
 - **控制高度与自包含**：不要加载外部 CDN 依赖；按内容设置合理 `height` 避免大块空白。
 
 ## 组件参考

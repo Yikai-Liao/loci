@@ -3,8 +3,10 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stringify as stringifyYaml } from 'yaml';
 import {
   appendFeedbackEvent,
+  assertSafePathWithinRoot,
   listFeedbackDocIds,
   normalizeDocId,
   readDocFeedback,
@@ -72,6 +74,21 @@ function printHelp(): void {
 `);
 }
 
+async function listRelativeFiles(dir: string, prefix = ''): Promise<string[]> {
+  const out: string[] = [];
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const rel = prefix ? path.join(prefix, entry.name) : entry.name;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...(await listRelativeFiles(full, rel)));
+    } else {
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
 async function copyDir(src: string, dest: string): Promise<void> {
   await fs.mkdir(dest, { recursive: true });
   const entries = await fs.readdir(src, { withFileTypes: true });
@@ -88,7 +105,7 @@ async function copyDir(src: string, dest: string): Promise<void> {
 
 async function exists(p: string): Promise<boolean> {
   try {
-    await fs.access(p);
+    await fs.lstat(p);
     return true;
   } catch {
     return false;
@@ -113,6 +130,17 @@ async function hasExistingStarlight(siteDir: string): Promise<boolean> {
   return false;
 }
 
+async function writeExclusiveFile(targetPath: string, content: string): Promise<void> {
+  await fs.mkdir(path.dirname(targetPath), { recursive: true });
+  const flags = fsSync.constants.O_WRONLY | fsSync.constants.O_CREAT | fsSync.constants.O_EXCL | fsSync.constants.O_NOFOLLOW;
+  const handle = await fs.open(targetPath, flags, 0o644);
+  try {
+    await handle.writeFile(content, 'utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
 async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Promise<number> {
   const pkgRoot = getPackageRoot();
   const dirFlag = getStringFlag(flags, 'dir') ?? 'docs';
@@ -124,20 +152,50 @@ async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Pr
   const alreadyExists = await hasExistingStarlight(siteDir);
   if (!alreadyExists) {
     const initTmplDir = path.join(pkgRoot, 'templates/init');
-    await copyDir(initTmplDir, siteDir);
+    const relTemplateFiles = await listRelativeFiles(initTmplDir);
 
-    const pkgTmplPath = path.join(siteDir, 'package.json.tmpl');
-    const astroTmplPath = path.join(siteDir, 'astro.config.mjs.tmpl');
-    const pkgRaw = (await fs.readFile(pkgTmplPath, 'utf8'))
-      .replaceAll('{{pkgName}}', `${repoName}-docs`)
-      .replaceAll('{{docloopDep}}', docloopDep);
-    const astroRaw = (await fs.readFile(astroTmplPath, 'utf8'))
-      .replaceAll('{{title}}', `${repoName} Docs`);
+    // Compute exact destination paths & abort before writing if any non-.gitkeep file collides
+    const plannedWrites: Array<{ src: string; dest: string; transform?: (raw: string) => string }> = [];
+    const conflicts: string[] = [];
 
-    await fs.writeFile(path.join(siteDir, 'package.json'), pkgRaw, 'utf8');
-    await fs.writeFile(path.join(siteDir, 'astro.config.mjs'), astroRaw, 'utf8');
-    await fs.unlink(pkgTmplPath);
-    await fs.unlink(astroTmplPath);
+    for (const rel of relTemplateFiles) {
+      const src = path.join(initTmplDir, rel);
+      let destRel = rel;
+      let transform: ((raw: string) => string) | undefined;
+
+      if (rel === 'package.json.tmpl') {
+        destRel = 'package.json';
+        transform = (raw) =>
+          raw
+            .replaceAll('{{pkgName}}', `${repoName}-docs`)
+            .replaceAll('{{docloopDep}}', docloopDep);
+      } else if (rel === 'astro.config.mjs.tmpl') {
+        destRel = 'astro.config.mjs';
+        transform = (raw) => raw.replaceAll('{{title}}', `${repoName} Docs`);
+      }
+
+      const dest = path.join(siteDir, destRel);
+      if (path.basename(dest) !== '.gitkeep' && (await exists(dest))) {
+        conflicts.push(destRel);
+      }
+      plannedWrites.push({ src, dest, transform });
+    }
+
+    if (conflicts.length > 0) {
+      console.error(
+        `错误：目标目录 ${siteDir} 已存在未安装 Starlight 的同名文件（${conflicts.join(', ')}），已中止初始化以避免覆盖现有内容。请先清理冲突文件或指定新目录 --dir。`,
+      );
+      return 1;
+    }
+
+    await fs.mkdir(siteDir, { recursive: true });
+    for (const item of plannedWrites) {
+      await assertSafePathWithinRoot(siteDir, item.dest);
+      if (path.basename(item.dest) === '.gitkeep' && (await exists(item.dest))) continue;
+      const raw = await fs.readFile(item.src, 'utf8');
+      const finalContent = item.transform ? item.transform(raw) : raw;
+      await writeExclusiveFile(item.dest, finalContent);
+    }
 
     console.log(`✓ 已初始化 Starlight + docloop 站点于：${siteDir}`);
     console.log(`  下一步：cd ${path.relative(cwd, siteDir) || '.'} && pnpm install && pnpm dev`);
@@ -190,11 +248,12 @@ async function cmdNew(
 
   const siteRoot = await resolveSiteRoot(getStringFlag(flags, 'dir'), cwd);
   const docsDir = path.join(siteRoot, 'src/content/docs');
-  const target = path.resolve(docsDir, 'drafts', `${slug}.md`);
-  if (!target.startsWith(path.resolve(docsDir, 'drafts') + path.sep)) {
-    console.error('错误：目标路径越界。');
-    return 1;
-  }
+  const draftsDir = path.join(docsDir, 'drafts');
+  const target = path.resolve(draftsDir, `${slug}.md`);
+
+  await fs.mkdir(draftsDir, { recursive: true });
+  await assertSafePathWithinRoot(docsDir, target);
+
   if (await exists(target)) {
     console.error(`错误：草稿已存在：${target}`);
     return 1;
@@ -203,15 +262,21 @@ async function cmdNew(
   const title = getStringFlag(flags, 'title') ?? slug;
   const description = getStringFlag(flags, 'description') ?? `${title} 设计提案草稿`;
   const today = new Date().toISOString().slice(0, 10);
-  const tmpl = await fs.readFile(path.join(getPackageRoot(), 'templates/draft.md.tmpl'), 'utf8');
-  const content = tmpl
-    .replaceAll('{{title}}', title)
-    .replaceAll('{{description}}', description)
-    .replaceAll('{{id}}', slug)
-    .replaceAll('{{updated}}', today);
 
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.writeFile(target, content, 'utf8');
+  const tmpl = await fs.readFile(path.join(getPackageRoot(), 'templates/draft.md.tmpl'), 'utf8');
+  const bodyOnly = tmpl.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n+/, '');
+  const yamlFrontmatter = stringifyYaml({
+    title,
+    description,
+    status: 'draft',
+    kind: 'proposal',
+    updated: today,
+    code: [],
+    retires: [],
+  }).trimEnd();
+  const content = `---\n${yamlFrontmatter}\n---\n\n${bodyOnly}`;
+
+  await writeExclusiveFile(target, content);
 
   const port = getStringFlag(flags, 'port') ?? '4321';
   console.log(`✓ 已创建草稿：${target}`);

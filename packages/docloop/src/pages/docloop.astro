@@ -9,12 +9,19 @@ const drafts = snapshot.docs.filter(
   (d) => d.isDraftDir || d.status === 'draft' || d.status === 'aligned',
 );
 const docsWithPending = snapshot.docs.filter((d) => d.pendingCount > 0);
+const orphanLogsWithPending = snapshot.orphanFeedbackLogs.filter((o) => o.pendingCount > 0);
 const checkIssues = snapshot.issues;
 const decisions = snapshot.decisions;
 const legacyDocs = snapshot.legacy;
 
+const hrefById = new Map(snapshot.docs.map((d) => [d.id, d.href]));
+
 function docHref(id: string): string {
-  return id === 'index' ? '/' : `/${id}/`;
+  const mapped = hrefById.get(id);
+  if (mapped) return mapped;
+  const base = (snapshot.baseUrl ?? '/').replace(/\/+$/, '');
+  const rel = id === 'index' ? '/' : `/${id}/`;
+  return base ? `${base}${rel}` : rel;
 }
 
 function statusBadgeText(status: string): string {
@@ -130,7 +137,7 @@ function decisionStatusText(status: string): string {
   )}
 
   <h2 id="pending-feedback">{isEn ? 'Pending Feedback' : '待处理反馈明细'}</h2>
-  {docsWithPending.length === 0 && snapshot.orphanFeedbackLogs.length === 0 ? (
+  {docsWithPending.length === 0 && orphanLogsWithPending.length === 0 ? (
     <p>{isEn ? 'All feedback has been resolved.' : '所有页面反馈均已处理完毕。'}</p>
   ) : (
     <div class="docloop-desk-list">
@@ -150,7 +157,35 @@ function decisionStatusText(status: string): string {
                   {t.choice && <strong> [{t.choice}]</strong>}
                   {' '}
                   <span>{t.text}</span>
-                  <code> ({t.id})</code>
+                  <code class="docloop-desk-fb-id">{t.id}</code>
+                </li>
+              ))}
+          </ul>
+        </section>
+      ))}
+      {orphanLogsWithPending.map((orphan) => (
+        <section class="docloop-desk-card">
+          <header class="docloop-desk-card__head">
+            <span class="docloop-status-pill docloop-status-pill--superseded">
+              {isEn ? 'Missing doc' : '孤立日志（文档已迁移或删除）'}
+            </span>
+            <strong class="docloop-desk-card__title"><code>{orphan.docId}</code></strong>
+            <span class="docloop-desk-card__meta">{orphan.pendingCount} {isEn ? 'pending' : '条待处理'}</span>
+          </header>
+          <ul class="docloop-desk-fb-list">
+            {orphan.threads
+              .filter((t) => t.status === 'open')
+              .map((t) => (
+                <li>
+                  <code>#{t.anchor}</code>{' '}
+                  <span class="docloop-thread__badge docloop-thread__badge--orphan">
+                    {isEn ? 'orphaned log' : '孤立反馈'}
+                  </span>
+                  {t.choice && <strong> [{t.choice}]</strong>}
+                  {' '}
+                  {t.quote && <blockquote>{t.quote}</blockquote>}
+                  <span>{t.text}</span>
+                  <code class="docloop-desk-fb-id">{t.id}</code>
                 </li>
               ))}
           </ul>

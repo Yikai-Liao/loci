@@ -980,6 +980,26 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   font-size: 0.88rem;
 }
 
+.docloop-desk-fb-list li {
+  line-height: 1.65;
+  margin-bottom: 0.35rem;
+}
+
+.docloop-desk-fb-id {
+  display: inline-block;
+  white-space: nowrap;
+  word-break: keep-all;
+  margin-left: 0.35rem;
+  padding: 0.04rem 0.42rem;
+  font-family: var(--dl-font-mono);
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--dl-ink-muted);
+  background: var(--dl-surface-muted);
+  border: 1px solid var(--dl-border);
+  border-radius: var(--dl-radius-sm);
+}
+
 .docloop-desk-table-wrap {
   overflow-x: auto;
   margin-bottom: 1.75rem;
@@ -1008,6 +1028,33 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 
 .docloop-desk-issue--error strong { color: var(--dl-danger); }
 .docloop-desk-issue--warning strong { color: var(--dl-warn); }
+
+.docloop-copy-fallback {
+  margin-top: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--dl-warn);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-warn-soft);
+}
+
+.docloop-copy-fallback__hint {
+  margin-bottom: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--dl-warn);
+}
+
+.docloop-copy-fallback__box {
+  width: 100%;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-bg);
+  color: var(--dl-ink);
+  font-family: var(--dl-font-mono);
+  font-size: 0.78rem;
+  resize: vertical;
+}
 
 @media (max-width: 640px) {
   .docloop-block__head,

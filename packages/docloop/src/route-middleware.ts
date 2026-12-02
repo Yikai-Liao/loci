@@ -30,8 +30,22 @@ function docIdFromFilePath(filePath: string | undefined, fallbackId: string): st
   return fallbackId === '' ? 'index' : fallbackId;
 }
 
-function docIdFromHref(href: string): string {
-  const clean = href.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '');
+function normalizeHref(href: string): string {
+  const clean = href.split(/[?#]/)[0].trim();
+  if (!clean || clean === '/') return '/';
+  const withLead = clean.startsWith('/') ? clean : `/${clean}`;
+  return withLead.endsWith('/') ? withLead : `${withLead}/`;
+}
+
+function docIdFromHref(href: string, baseUrl = '/'): string {
+  let clean = href.split(/[?#]/)[0];
+  const base = baseUrl.replace(/^\/+|\/+$/g, '');
+  if (base) {
+    const prefix = `/${base}`;
+    if (clean === prefix || clean === `${prefix}/`) return 'index';
+    if (clean.startsWith(`${prefix}/`)) clean = clean.slice(prefix.length);
+  }
+  clean = clean.replace(/^\/+|\/+$/g, '');
   return clean || 'index';
 }
 
@@ -42,16 +56,19 @@ function isEnglishLocale(lang: string | undefined): boolean {
 function applyBadges(
   entries: SidebarEntry[],
   docsById: Map<string, DocloopSnapshot['docs'][number]>,
+  docsByHref: Map<string, DocloopSnapshot['docs'][number]>,
+  baseUrl: string,
   isEn: boolean,
 ): void {
   for (const entry of entries) {
     if (entry.type === 'group' && Array.isArray(entry.entries)) {
-      applyBadges(entry.entries, docsById, isEn);
+      applyBadges(entry.entries, docsById, docsByHref, baseUrl, isEn);
       continue;
     }
     if (entry.type === 'link' && entry.href) {
-      const docId = docIdFromHref(entry.href);
-      const docMeta = docsById.get(docId);
+      const normalizedHref = normalizeHref(entry.href);
+      const docId = docIdFromHref(entry.href, baseUrl);
+      const docMeta = docsByHref.get(normalizedHref) ?? docsById.get(docId);
       if (!docMeta) continue;
       if (entry.badge) continue;
 
@@ -87,9 +104,13 @@ export const onRequest = defineRouteMiddleware((context) => {
   const docsById = new Map<string, DocloopSnapshot['docs'][number]>(
     snapshot.docs.map((d: DocloopSnapshot['docs'][number]) => [d.id, d]),
   );
+  const docsByHref = new Map<string, DocloopSnapshot['docs'][number]>(
+    snapshot.docs.map((d: DocloopSnapshot['docs'][number]) => [normalizeHref(d.href), d]),
+  );
+  const baseUrl = snapshot.baseUrl ?? '/';
   const isEn = isEnglishLocale(route.lang);
 
-  applyBadges(route.sidebar as unknown as SidebarEntry[], docsById, isEn);
+  applyBadges(route.sidebar as unknown as SidebarEntry[], docsById, docsByHref, baseUrl, isEn);
 
   const docId = docIdFromFilePath(route.entry.filePath, route.entry.id);
   const currentDoc = docsById.get(docId);

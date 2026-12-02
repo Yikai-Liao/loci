@@ -91,10 +91,40 @@ describe('remark & satteri directive rendering', () => {
     const processor = await createSatteriMarkdownProcessor({
       features: { directive: true },
       mdastPlugins: [
-        satteriDocloopPlugin({ repo: { url: 'https://github.com/acme/repo', branch: 'main' } }),
+        satteriDocloopPlugin({
+          repo: { url: 'https://github.com/acme/repo', branch: 'main' },
+          resolveDecisionHref: (id) => (id === 'd0' ? '/design/previous/#d0' : undefined),
+        }),
       ],
     });
     const res = await processor.render(ALL_DIRECTIVES_MD);
-    assertRenderedDirectives(res.code);
+    expect(res.code).toContain('sandbox="allow-scripts"');
+    expect(res.code).not.toContain('allow-same-origin');
+    expect(res.code).toContain('href="/design/previous/#d0"');
+    // Check non-supersedes render without cross-link still passes baseline assertions
+    const fallbackProcessor = await createSatteriMarkdownProcessor({
+      features: { directive: true },
+      mdastPlugins: [
+        satteriDocloopPlugin({ repo: { url: 'https://github.com/acme/repo', branch: 'main' } }),
+      ],
+    });
+    const fallbackRes = await fallbackProcessor.render(ALL_DIRECTIVES_MD);
+    assertRenderedDirectives(fallbackRes.code);
+  });
+
+  it('rejects external or javascript: embed src in iframe output', async () => {
+    const processor = await createMarkdownProcessor({
+      remarkPlugins: [remarkDirective, [remarkDocloop, {}]],
+    });
+    const badJs = await processor.render('::embed[XSS test]{src="javascript:alert(1)"}');
+    expect(badJs.code).toContain('data-src=""');
+    expect(badJs.code).toContain('已拦截非站内 /embeds/ 路径');
+    expect(badJs.code).not.toContain('src="javascript:');
+    expect(badJs.code).not.toContain('<iframe');
+
+    const badExternal = await processor.render('::embed[External]{src="https://evil.example/x.html"}');
+    expect(badExternal.code).toContain('data-src=""');
+    expect(badExternal.code).not.toContain('src="https://evil.example');
+    expect(badExternal.code).not.toContain('<iframe');
   });
 });

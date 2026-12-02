@@ -1,8 +1,19 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { visit } from 'unist-util-visit';
+import type { Content, Definition, Link, Root } from 'mdast';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { loadProject } from './project.js';
-import { normalizeDocId, resolveFeedbackLogPath } from './feedback.js';
+import { checkProject } from './check.js';
+import { docMarkdownProcessor, parseDoc } from './doc-model.js';
+import {
+  assertSafePathWithinRoot,
+  normalizeDocId,
+  readDocFeedback,
+  resolveFeedbackLogPath,
+  withDocloopLock,
+} from './feedback.js';
+import { docHrefFromId, loadProject } from './project.js';
 
 export interface PromoteResult {
   fromId: string;
@@ -24,6 +35,7 @@ function updateFrontmatterForPromote(raw: string, todayIso: string): string {
     return `---\n${fm}\n---\n\n${raw}`;
   }
   const parsed = (parseYaml(match[1]) as Record<string, unknown>) ?? {};
+  delete parsed.draft;
   parsed.status = 'stable';
   parsed.updated = todayIso;
   const serialized = stringifyYaml(parsed).trimEnd();
@@ -31,28 +43,108 @@ function updateFrontmatterForPromote(raw: string, todayIso: string): string {
   return `---\n${serialized}\n---${match[2]}${rest}`;
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function splitUrlSuffix(url: string): { pathPart: string; suffix: string } {
+  const idx = url.search(/[?#]/);
+  if (idx === -1) return { pathPart: url, suffix: '' };
+  return { pathPart: url.slice(0, idx), suffix: url.slice(idx) };
 }
 
-function rewriteDocLinks(content: string, fromId: string, toId: string): string {
-  const escapedFrom = escapeRegExp(fromId);
-  let next = content;
-
-  // Rewrite /embeds/<fromId>/... -> /embeds/<toId>/...
-  next = next.replace(
-    new RegExp(`(/embeds/)${escapedFrom}(/)`, 'g'),
-    `$1${toId}$2`,
+function matchesDocTarget(
+  urlPath: string,
+  fromDocId: string,
+  sourceDocId: string,
+): boolean {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(urlPath) || urlPath.startsWith('//')) {
+    return false;
+  }
+  if (urlPath.startsWith('/')) {
+    const normalized = normalizeDocId(urlPath);
+    return normalized === fromDocId;
+  }
+  // Relative markdown link from sourceDocId directory
+  const baseDir = path.posix.dirname(sourceDocId === 'index' ? '' : sourceDocId);
+  const resolved = path.posix.normalize(
+    baseDir && baseDir !== '.' ? `${baseDir}/${urlPath}` : urlPath,
   );
+  return normalizeDocId(resolved) === fromDocId;
+}
 
-  // Rewrite markdown link targets & HTML hrefs pointing to /<fromId> or /<fromId>/ (with optional #anchor)
-  // Handles: ](/drafts/foo), ](/drafts/foo/), ](/drafts/foo#bar), href="/drafts/foo/"
-  next = next.replace(
-    new RegExp(`(\\]\\(|href=["'])/${escapedFrom}(/?(?:#[^)\\s"']*)?)([)\\s"'])`, 'g'),
-    `$1/${toId}$2$3`,
-  );
+/**
+ * Rewrites markdown links, reference definitions, and ::embed src attributes using the
+ * remark AST + exact source offsets so fenced code blocks and inline code are never altered.
+ */
+export function rewriteDocLinksAst(
+  content: string,
+  fromId: string,
+  toId: string,
+  sourceDocId: string,
+  targetCustomSlug?: string,
+): string {
+  const tree = docMarkdownProcessor.parse(content) as Root;
+  docMarkdownProcessor.runSync(tree);
 
-  return next;
+  const edits: Array<{ start: number; end: number; replacement: string }> = [];
+  const toHref = docHrefFromId(toId, targetCustomSlug);
+  const oldEmbedPrefix = `/embeds/${fromId}/`;
+  const newEmbedPrefix = `/embeds/${toId}/`;
+
+  visit(tree, (node) => {
+    if (node.type === 'link' || node.type === 'definition') {
+      const linkNode = node as Link | Definition;
+      const url = linkNode.url;
+      if (!url || !linkNode.position?.start?.offset === undefined) return;
+      const { pathPart, suffix } = splitUrlSuffix(url);
+      if (!matchesDocTarget(pathPart, fromId, sourceDocId)) return;
+
+      const startOffset = linkNode.position?.start?.offset;
+      const endOffset = linkNode.position?.end?.offset;
+      if (startOffset === undefined || endOffset === undefined) return;
+      const slice = content.slice(startOffset, endOffset);
+      const newUrl =
+        toHref === '/' ? `/${suffix}` : `${toHref.replace(/\/$/, '')}${pathPart.endsWith('/') || !suffix ? '/' : ''}${suffix}`;
+      const pos = slice.indexOf(url);
+      if (pos !== -1) {
+        edits.push({
+          start: startOffset + pos,
+          end: startOffset + pos + url.length,
+          replacement: newUrl,
+        });
+      }
+      return;
+    }
+
+    if (
+      node.type === 'leafDirective' &&
+      (node as Content & { name?: string }).name === 'embed'
+    ) {
+      const dirNode = node as Content & {
+        attributes?: Record<string, string | null | undefined>;
+      };
+      const src = dirNode.attributes?.src;
+      if (!src || !src.startsWith(oldEmbedPrefix)) return;
+      const startOffset = dirNode.position?.start?.offset;
+      const endOffset = dirNode.position?.end?.offset;
+      if (startOffset === undefined || endOffset === undefined) return;
+      const slice = content.slice(startOffset, endOffset);
+      const newSrc = `${newEmbedPrefix}${src.slice(oldEmbedPrefix.length)}`;
+      const pos = slice.indexOf(src);
+      if (pos !== -1) {
+        edits.push({
+          start: startOffset + pos,
+          end: startOffset + pos + src.length,
+          replacement: newSrc,
+        });
+      }
+    }
+  });
+
+  if (edits.length === 0) return content;
+  edits.sort((a, b) => b.start - a.start);
+  let result = content;
+  for (const edit of edits) {
+    result = result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
+  }
+  return result;
 }
 
 async function removeEmptyParents(dir: string, stopAt: string): Promise<void> {
@@ -72,115 +164,222 @@ export async function promoteDoc(
   toSlugInput: string,
   now: Date = new Date(),
 ): Promise<PromoteResult> {
-  const project = await loadProject(siteRootInput);
-  const fromId = normalizeDocId(fromDocInput);
-  const toId = normalizeDocId(toSlugInput);
+  const resolvedSite = path.resolve(siteRootInput);
+  const lockRoot = path.join(resolvedSite, '.docloop');
 
-  if (!toId || toId.split('/').some((s) => s === '..' || s === '.' || !s)) {
-    throw new Error(`Invalid --to target slug: "${toSlugInput}"`);
-  }
-  if (fromId === toId) {
-    throw new Error(`Source and destination doc ids are identical: "${fromId}"`);
-  }
-  if (toId === 'drafts' || toId.startsWith('drafts/')) {
-    throw new Error(`Target "--to ${toId}" cannot stay inside drafts/.`);
-  }
+  return withDocloopLock(lockRoot, async () => {
+    const project = await loadProject(resolvedSite);
+    const fromId = normalizeDocId(fromDocInput);
+    const toId = normalizeDocId(toSlugInput);
 
-  const source = project.docsById.get(fromId);
-  if (!source) {
-    throw new Error(`Document "${fromId}" not found under ${project.docsDir}`);
-  }
-
-  // Gate 1: No pending feedback
-  if (source.feedback.pending.length > 0) {
-    const ids = source.feedback.pending.map((p) => p.id).join(', ');
-    throw new Error(
-      `Cannot promote "${fromId}": ${source.feedback.pending.length} pending feedback item(s) remain (${ids}). Resolve them first with "docloop resolve <id>".`,
-    );
-  }
-
-  // Gate 2: No :::ask blocks
-  if (source.doc.asks.length > 0) {
-    throw new Error(
-      `Cannot promote "${fromId}": ${source.doc.asks.length} :::ask block(s) still exist. Convert answered asks into :::decision blocks first.`,
-    );
-  }
-
-  const ext = path.extname(source.filePath) || '.md';
-  const targetPath = path.resolve(project.docsDir, `${toId}${ext}`);
-  if (!targetPath.startsWith(path.resolve(project.docsDir) + path.sep)) {
-    throw new Error(`Target path escapes docs dir: "${targetPath}"`);
-  }
-  try {
-    await fs.access(targetPath);
-    throw new Error(`Target document already exists: ${targetPath}`);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-
-  const todayIso = now.toISOString().slice(0, 10);
-  let updatedContent = updateFrontmatterForPromote(source.doc.raw, todayIso);
-  updatedContent = rewriteDocLinks(updatedContent, fromId, toId);
-
-  // Move doc file
-  await fs.mkdir(path.dirname(targetPath), { recursive: true });
-  await fs.writeFile(targetPath, updatedContent, 'utf8');
-  await fs.unlink(source.filePath);
-  await removeEmptyParents(path.dirname(source.filePath), path.join(project.docsDir, 'drafts'));
-
-  // Move public/embeds/<fromId>/ if it exists
-  const fromEmbedDir = path.join(project.publicDir, 'embeds', fromId);
-  const toEmbedDir = path.join(project.publicDir, 'embeds', toId);
-  let movedEmbedDir = false;
-  try {
-    const stat = await fs.stat(fromEmbedDir);
-    if (stat.isDirectory()) {
-      await fs.mkdir(path.dirname(toEmbedDir), { recursive: true });
-      await fs.rename(fromEmbedDir, toEmbedDir);
-      await removeEmptyParents(path.dirname(fromEmbedDir), path.join(project.publicDir, 'embeds'));
-      movedEmbedDir = true;
+    if (!toId || toId.split('/').some((s) => s === '..' || s === '.' || !s)) {
+      throw new Error(`Invalid --to target slug: "${toSlugInput}"`);
     }
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-
-  // Rewrite links in all other docs
-  const rewrittenDocs: string[] = [];
-  for (const other of project.docs) {
-    if (other.doc.id === fromId) continue;
-    const rewritten = rewriteDocLinks(other.doc.raw, fromId, toId);
-    if (rewritten !== other.doc.raw) {
-      await fs.writeFile(other.filePath, rewritten, 'utf8');
-      rewrittenDocs.push(other.doc.id);
+    if (fromId === toId) {
+      throw new Error(`Source and destination doc ids are identical: "${fromId}"`);
     }
-  }
+    if (toId === 'drafts' || toId.startsWith('drafts/')) {
+      throw new Error(`Target "--to ${toId}" cannot stay inside drafts/.`);
+    }
 
-  // Delete feedback log (history stays in git)
-  const logPath = resolveFeedbackLogPath(project.feedbackDir, fromId);
-  let deletedFeedbackLog = false;
-  try {
-    await fs.unlink(logPath);
-    await removeEmptyParents(path.dirname(logPath), project.feedbackDir);
-    deletedFeedbackLog = true;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
+    const source = project.docsById.get(fromId);
+    if (!source) {
+      throw new Error(`Document "${fromId}" not found under ${project.docsDir}`);
+    }
 
-  const warnings: string[] = [];
-  if ((source.doc.frontmatter.retires?.length ?? 0) > 0) {
-    warnings.push(
-      `该文档声明了 retires (${source.doc.frontmatter.retires!.join(', ')})；请确认已删除残留代码并运行 docloop check。`,
+    // Re-read feedback inside the lock to avoid race with concurrent feedback POST
+    const latestFeedback = await readDocFeedback(
+      project.feedbackDir,
+      fromId,
+      source.doc.anchors,
     );
-  }
 
-  return {
-    fromId,
-    toId,
-    fromPath: source.filePath,
-    toPath: targetPath,
-    movedEmbedDir,
-    rewrittenDocs,
-    deletedFeedbackLog,
-    warnings,
-  };
+    if (latestFeedback.errors.length > 0) {
+      throw new Error(
+        `Cannot promote "${fromId}": feedback log contains malformed line(s) (${latestFeedback.errors[0]}). Fix or preserve the log before promoting.`,
+      );
+    }
+
+    // Gate 1: No pending feedback
+    if (latestFeedback.pending.length > 0) {
+      const ids = latestFeedback.pending.map((p) => p.id).join(', ');
+      throw new Error(
+        `Cannot promote "${fromId}": ${latestFeedback.pending.length} pending feedback item(s) remain (${ids}). Resolve them first with "docloop resolve <id>".`,
+      );
+    }
+
+    // Gate 2: No :::ask blocks
+    if (source.doc.asks.length > 0) {
+      throw new Error(
+        `Cannot promote "${fromId}": ${source.doc.asks.length} :::ask block(s) still exist. Convert answered asks into :::decision blocks first.`,
+      );
+    }
+
+    const ext = path.extname(source.filePath) || '.md';
+    const targetPath = path.resolve(project.docsDir, `${toId}${ext}`);
+    await assertSafePathWithinRoot(project.docsDir, targetPath);
+    await assertSafePathWithinRoot(project.docsDir, source.filePath);
+
+    try {
+      await fs.lstat(targetPath);
+      throw new Error(`Target document already exists: ${targetPath}`);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    }
+
+    const fromEmbedDir = path.join(project.publicDir, 'embeds', fromId);
+    const toEmbedDir = path.join(project.publicDir, 'embeds', toId);
+    let hasEmbedDir = false;
+    try {
+      await assertSafePathWithinRoot(project.publicDir, fromEmbedDir);
+      const stat = await fs.lstat(fromEmbedDir);
+      if (stat.isSymbolicLink()) {
+        throw new Error(`Refusing to move symlinked embed directory: ${fromEmbedDir}`);
+      }
+      if (stat.isDirectory()) {
+        hasEmbedDir = true;
+        await assertSafePathWithinRoot(project.publicDir, toEmbedDir);
+        try {
+          await fs.lstat(toEmbedDir);
+          throw new Error(`Target embed directory already exists: ${toEmbedDir}`);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+        }
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    }
+
+    const todayIso = now.toISOString().slice(0, 10);
+    let updatedContent = updateFrontmatterForPromote(source.doc.raw, todayIso);
+    const customSlug =
+      typeof source.doc.rawFrontmatter.slug === 'string'
+        ? source.doc.rawFrontmatter.slug
+        : undefined;
+    updatedContent = rewriteDocLinksAst(updatedContent, fromId, toId, fromId, customSlug);
+
+    // Gate 3: Simulate post-promote check (status: stable) before mutating disk (enforces D5 retires, embeds, decisions)
+    const simulatedParsed = parseDoc(updatedContent, { id: toId, path: targetPath });
+    const simulatedProject = {
+      ...project,
+      docs: project.docs.map((d) =>
+        d.doc.id === fromId
+          ? { ...d, doc: simulatedParsed, isDraftDir: false, filePath: targetPath }
+          : d,
+      ),
+    };
+    const simulatedCheck = await checkProject(simulatedProject, now);
+    const blockingErrors = simulatedCheck.issues.filter(
+      (i) => i.severity === 'error' && i.doc === toId,
+    );
+    if (blockingErrors.length > 0) {
+      // Allow embed/missing-file only if the embed currently lives under fromEmbedDir and will be moved
+      const realBlockers = blockingErrors.filter((err) => {
+        if (err.rule === 'embed/missing-file' && hasEmbedDir) {
+          return !err.message.includes(`public/embeds/${toId}/`);
+        }
+        return true;
+      });
+      if (realBlockers.length > 0) {
+        throw new Error(
+          `Cannot promote "${fromId}": post-promote check failed: ${realBlockers.map((e) => `[${e.rule}] ${e.message}`).join('; ')}`,
+        );
+      }
+    }
+
+    // Track mutations for rollback if any later I/O step fails
+    const originalOtherDocs = new Map<string, string>();
+    let wroteTarget = false;
+    let unlinkedSource = false;
+    let movedEmbedDir = false;
+
+    try {
+      // 1. Exclusive create target file
+      await fs.mkdir(path.dirname(targetPath), { recursive: true });
+      await assertSafePathWithinRoot(project.docsDir, targetPath);
+      const flags = fsSync.constants.O_WRONLY | fsSync.constants.O_CREAT | fsSync.constants.O_EXCL | fsSync.constants.O_NOFOLLOW;
+      const handle = await fs.open(targetPath, flags, 0o644);
+      try {
+        await handle.writeFile(updatedContent, 'utf8');
+      } finally {
+        await handle.close();
+      }
+      wroteTarget = true;
+
+      // 2. Move embed dir before removing source
+      if (hasEmbedDir) {
+        await fs.mkdir(path.dirname(toEmbedDir), { recursive: true });
+        await assertSafePathWithinRoot(project.publicDir, toEmbedDir);
+        await fs.rename(fromEmbedDir, toEmbedDir);
+        movedEmbedDir = true;
+      }
+
+      // 3. Rewrite links in other docs (backup originals first for rollback)
+      const rewrittenDocs: string[] = [];
+      for (const other of project.docs) {
+        if (other.doc.id === fromId) continue;
+        const rewritten = rewriteDocLinksAst(
+          other.doc.raw,
+          fromId,
+          toId,
+          other.doc.id,
+          customSlug,
+        );
+        if (rewritten !== other.doc.raw) {
+          await assertSafePathWithinRoot(project.docsDir, other.filePath);
+          originalOtherDocs.set(other.filePath, other.doc.raw);
+          await fs.writeFile(other.filePath, rewritten, 'utf8');
+          rewrittenDocs.push(other.doc.id);
+        }
+      }
+
+      // 4. Remove source doc
+      await fs.unlink(source.filePath);
+      unlinkedSource = true;
+      await removeEmptyParents(path.dirname(source.filePath), path.join(project.docsDir, 'drafts'));
+      if (movedEmbedDir) {
+        await removeEmptyParents(path.dirname(fromEmbedDir), path.join(project.publicDir, 'embeds'));
+      }
+
+      // 5. Delete feedback log (history stays in git)
+      const logPath = resolveFeedbackLogPath(project.feedbackDir, fromId);
+      let deletedFeedbackLog = false;
+      try {
+        await assertSafePathWithinRoot(project.feedbackDir, logPath);
+        await fs.unlink(logPath);
+        await removeEmptyParents(path.dirname(logPath), project.feedbackDir);
+        deletedFeedbackLog = true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+
+      return {
+        fromId,
+        toId,
+        fromPath: source.filePath,
+        toPath: targetPath,
+        movedEmbedDir,
+        rewrittenDocs,
+        deletedFeedbackLog,
+        warnings: [],
+      };
+    } catch (err) {
+      // Best-effort rollback in reverse order
+      for (const [filePath, origRaw] of originalOtherDocs.entries()) {
+        await fs.writeFile(filePath, origRaw, 'utf8').catch(() => {});
+      }
+      if (movedEmbedDir) {
+        await fs.mkdir(path.dirname(fromEmbedDir), { recursive: true }).catch(() => {});
+        await fs.rename(toEmbedDir, fromEmbedDir).catch(() => {});
+      }
+      if (unlinkedSource) {
+        await fs.mkdir(path.dirname(source.filePath), { recursive: true }).catch(() => {});
+        await fs.writeFile(source.filePath, source.doc.raw, 'utf8').catch(() => {});
+      }
+      if (wroteTarget) {
+        await fs.unlink(targetPath).catch(() => {});
+      }
+      throw err;
+    }
+  });
 }

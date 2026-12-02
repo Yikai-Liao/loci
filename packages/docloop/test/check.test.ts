@@ -147,4 +147,43 @@ d-feature-a 状态是 accepted，不是 superseded。
     expect(res.summary.errors).toBeGreaterThan(0);
     expect(res.summary.legacyRemaining).toBe(2);
   });
+
+  it('catches Starlight draft key, invalid frontmatter, hidden retires dotfiles, wrong directive kinds, and unsafe embed src', async () => {
+    const { repoRoot, siteRoot } = await makeTempRepoCopy();
+    const docsDir = path.join(siteRoot, 'src/content/docs');
+
+    await fs.writeFile(path.join(repoRoot, '.legacy-secret'), 'old', 'utf8');
+    await fs.writeFile(
+      path.join(docsDir, 'drafts/edge-cases.md'),
+      `---
+title: Edge Cases
+status: draft
+draft: true
+updated: not-a-valid-date
+retires:
+  - .legacy-*
+---
+
+::ask[Leaf ask should fail]{#leaf-ask}
+
+:::option
+Missing label on option
+:::
+
+::embed[External embed]{src="https://evil.example/a.html"}
+`,
+      'utf8',
+    );
+
+    const project = await loadProject(siteRoot);
+    const res = await checkProject(project, new Date('2026-12-02T00:00:00Z'));
+    const rules = res.issues.map((i) => `${i.severity}:${i.rule}`);
+
+    expect(rules).toContain('error:frontmatter/schema');
+    expect(rules).toContain('error:frontmatter/starlight-draft-forbidden');
+    expect(rules).toContain('warning:legacy/retires-remaining');
+    expect(rules).toContain('error:directive/wrong-kind');
+    expect(rules).toContain('error:option/missing-label');
+    expect(rules).toContain('error:embed/invalid-src');
+  });
 });

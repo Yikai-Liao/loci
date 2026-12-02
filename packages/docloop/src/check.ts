@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { glob } from 'tinyglobby';
 import type { LoadedDoc, LoadedProject } from './project.js';
+import { DIRECTIVE_BY_NAME } from './vocabulary.js';
 
 export type CheckSeverity = 'error' | 'warning';
 
@@ -28,22 +29,28 @@ export interface CheckResult {
   summary: CheckSummary;
 }
 
-const VALID_DECISION_STATUSES = new Set(['proposed', 'accepted', 'superseded']);
 const STALE_DRAFT_DAYS = 14;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-async function matchRepoGlob(repoRoot: string, pattern: string): Promise<string[]> {
+async function matchRepoGlob(
+  repoRoot: string,
+  pattern: string,
+): Promise<{ matches: string[]; error?: string }> {
   const clean = pattern.replace(/^\/+/, '');
-  if (!clean) return [];
+  if (!clean) return { matches: [] };
   try {
-    return await glob(clean, {
+    const matches = await glob(clean, {
       cwd: repoRoot,
       onlyFiles: true,
-      dot: false,
+      dot: true,
       ignore: ['**/node_modules/**', '**/.git/**'],
     });
-  } catch {
-    return [];
+    return { matches };
+  } catch (err) {
+    return {
+      matches: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -61,12 +68,19 @@ async function pathExistsInRepo(repoRoot: string, relPath: string): Promise<bool
 }
 
 async function resolvePublicEmbedFile(publicDir: string, src: string): Promise<boolean> {
+  if (!src.startsWith('/embeds/') && !src.startsWith('embeds/')) {
+    return false;
+  }
   const clean = src.split(/[?#]/)[0].replace(/^\/+/, '');
   if (!clean || clean.includes('\0')) return false;
   const resolved = path.resolve(publicDir, clean);
-  if (!resolved.startsWith(path.resolve(publicDir) + path.sep)) return false;
+  const absPublic = path.resolve(publicDir);
+  if (!resolved.startsWith(absPublic + path.sep)) return false;
   try {
-    const stat = await fs.stat(resolved);
+    const realPublic = await fs.realpath(absPublic);
+    const realTarget = await fs.realpath(resolved);
+    if (!realTarget.startsWith(realPublic + path.sep)) return false;
+    const stat = await fs.stat(realTarget);
     return stat.isFile();
   } catch {
     return false;
@@ -99,6 +113,17 @@ export async function checkProject(
         doc: doc.id,
         line: 1,
         message: err,
+      });
+    }
+
+    // 1b. Forbid Starlight's `draft` key (D4: hides pages in production preview)
+    if (doc.rawFrontmatter.draft !== undefined && doc.rawFrontmatter.draft !== false) {
+      issues.push({
+        severity: 'error',
+        rule: 'frontmatter/starlight-draft-forbidden',
+        doc: doc.id,
+        line: 1,
+        message: '禁止使用 Starlight 的 draft: true 键（会在生产预览构建隐藏草稿）；请使用 status: draft。',
       });
     }
 
@@ -136,7 +161,10 @@ export async function checkProject(
 
     // 5. Drafts older than 14 days
     if (isDraftDoc) {
-      const updatedMs = doc.frontmatter.updated ? doc.frontmatter.updated.getTime() : item.mtimeMs;
+      const updatedMs =
+        doc.frontmatter.updated instanceof Date
+          ? doc.frontmatter.updated.getTime()
+          : item.mtimeMs;
       const ageDays = Math.floor((now.getTime() - updatedMs) / MS_PER_DAY);
       if (ageDays > STALE_DRAFT_DAYS) {
         issues.push({
@@ -146,6 +174,63 @@ export async function checkProject(
           line: 1,
           message: `草稿已超过 ${ageDays} 天未更新（阈值 ${STALE_DRAFT_DAYS} 天），请推进对齐并 promote 或清理。`,
         });
+      }
+    }
+
+    // 5b. Generic vocabulary-driven directive contract check (D2)
+    for (const block of doc.blocks) {
+      const spec = DIRECTIVE_BY_NAME.get(block.kind);
+      if (!spec) continue;
+      const expectedNodeType = spec.kind === 'leaf' ? 'leafDirective' : 'containerDirective';
+      if (block.nodeType !== expectedNodeType) {
+        issues.push({
+          severity: 'error',
+          rule: 'directive/wrong-kind',
+          doc: doc.id,
+          line: block.line,
+          message: `${spec.name} 应为 ${spec.kind} 指令（${spec.syntax}），当前写法类型不匹配。`,
+        });
+      }
+      if (spec.label.required && !block.label) {
+        if (spec.name !== 'ask' && spec.name !== 'decision' && spec.name !== 'embed') {
+          issues.push({
+            severity: 'error',
+            rule: `${spec.name}/missing-label`,
+            doc: doc.id,
+            line: block.line,
+            message: `${spec.syntax} 必须提供方括号标签（${spec.label.description}）。`,
+          });
+        }
+      }
+      for (const attr of spec.attrs) {
+        const val = block.attrs[attr.name];
+        const hasVal = typeof val === 'string' && val.trim().length > 0;
+        if (attr.required && !hasVal) {
+          if (
+            !(spec.name === 'ask' && attr.name === 'id') &&
+            !(spec.name === 'decision' && attr.name === 'id') &&
+            !(spec.name === 'embed' && attr.name === 'src')
+          ) {
+            issues.push({
+              severity: 'error',
+              rule: `${spec.name}/missing-${attr.name}`,
+              doc: doc.id,
+              line: block.line,
+              message: `${spec.syntax} 缺少必填属性 ${attr.syntax}。`,
+            });
+          }
+        }
+        if (hasVal && attr.values && !attr.values.includes(val.trim())) {
+          if (!(spec.name === 'decision' && attr.name === 'status')) {
+            issues.push({
+              severity: 'error',
+              rule: `${spec.name}/invalid-${attr.name}`,
+              doc: doc.id,
+              line: block.line,
+              message: `${spec.name} 的属性 ${attr.name}="${val}" 非法，允许值：${attr.values.join(' | ')}。`,
+            });
+          }
+        }
       }
     }
 
@@ -202,7 +287,14 @@ export async function checkProject(
       }
     }
 
-    // 7. :::decision rules (collect for cross-project uniqueness & supersedes check)
+    // 7. :::decision rules (driven by vocabulary values)
+    const allowedDecisionStatuses = new Set(
+      DIRECTIVE_BY_NAME.get('decision')?.attrs.find((a) => a.name === 'status')?.values ?? [
+        'proposed',
+        'accepted',
+        'superseded',
+      ],
+    );
     for (const dec of doc.decisions) {
       totalDecisions++;
       if (!dec.id) {
@@ -229,18 +321,21 @@ export async function checkProject(
         });
       }
 
-      // Check raw status attribute from doc.blocks if invalid value was passed
       const rawBlock = doc.blocks.find(
         (b) => b.kind === 'decision' && b.line === dec.line && b.attrs.id === dec.id,
       );
       const rawStatus = rawBlock?.attrs.status;
-      if (rawStatus !== undefined && rawStatus !== null && !VALID_DECISION_STATUSES.has(rawStatus)) {
+      if (
+        rawStatus !== undefined &&
+        rawStatus !== null &&
+        !allowedDecisionStatuses.has(rawStatus)
+      ) {
         issues.push({
           severity: 'error',
           rule: 'decision/invalid-status',
           doc: doc.id,
           line: dec.line,
-          message: `:::decision{#${dec.id}} 的 status="${rawStatus}" 非法，仅支持 proposed | accepted | superseded。`,
+          message: `:::decision{#${dec.id}} 的 status="${rawStatus}" 非法，仅支持 ${[...allowedDecisionStatuses].join(' | ')}。`,
         });
       }
     }
@@ -263,6 +358,14 @@ export async function checkProject(
           doc: doc.id,
           line: embed.line,
           message: '::embed 必须提供 src 属性，例如 {src="/embeds/..."}。',
+        });
+      } else if (!embed.src.startsWith('/embeds/')) {
+        issues.push({
+          severity: 'error',
+          rule: 'embed/invalid-src',
+          doc: doc.id,
+          line: embed.line,
+          message: `::embed 的 src 必须指向站内 /embeds/... 路径：${embed.src}`,
         });
       } else {
         const exists = await resolvePublicEmbedFile(project.publicDir, embed.src);
@@ -294,7 +397,17 @@ export async function checkProject(
 
     // 10. Frontmatter `retires` legacy check (D5)
     for (const pattern of doc.frontmatter.retires ?? []) {
-      const matches = await matchRepoGlob(project.repoRoot, pattern);
+      const { matches, error } = await matchRepoGlob(project.repoRoot, pattern);
+      if (error) {
+        issues.push({
+          severity: 'error',
+          rule: 'legacy/retires-scan-failed',
+          doc: doc.id,
+          line: 1,
+          message: `retires glob "${pattern}" 扫描失败：${error}`,
+        });
+        continue;
+      }
       if (matches.length > 0) {
         legacyRemaining += matches.length;
         const severity: CheckSeverity = doc.frontmatter.status === 'stable' ? 'error' : 'warning';
@@ -310,7 +423,17 @@ export async function checkProject(
 
     // 11. Frontmatter `code` stale-doc check (D5)
     for (const pattern of doc.frontmatter.code ?? []) {
-      const matches = await matchRepoGlob(project.repoRoot, pattern);
+      const { matches, error } = await matchRepoGlob(project.repoRoot, pattern);
+      if (error) {
+        issues.push({
+          severity: 'warning',
+          rule: 'doc/code-scan-failed',
+          doc: doc.id,
+          line: 1,
+          message: `code glob "${pattern}" 扫描失败：${error}`,
+        });
+        continue;
+      }
       if (matches.length === 0) {
         issues.push({
           severity: 'warning',

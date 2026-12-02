@@ -71,6 +71,8 @@ describe('vocabulary', () => {
     );
     const parsed = parseYaml(wfRaw) as Record<string, unknown>;
     expect(parsed.name).toBe('Docs Check & PR Preview');
+    expect(wfRaw).toContain('working-directory: docs');
+    expect(wfRaw).toContain('cache-dependency-path: docs/pnpm-lock.yaml');
     expect(wfRaw).toContain('docloop check');
     expect(wfRaw).toContain('cloudflare/wrangler-action@v3');
   });

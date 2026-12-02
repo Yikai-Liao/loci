@@ -85,5 +85,37 @@ describe('docloop CLI', () => {
     // 5. check runs (warns on template placeholder src/example.ts, zero errors)
     const checkRes = await captureConsole(() => runCli(['check', '--dir', 'docs'], repo));
     expect(checkRes.code).toBe(0);
+
+    // 6. new handles special YAML characters cleanly & rejects path traversal
+    const quotedRes = await captureConsole(() =>
+      runCli(['new', 'quoted-title', '--title', 'Fix: A "quoted" #title', '--dir', 'docs'], repo),
+    );
+    expect(quotedRes.code).toBe(0);
+    const { parseDoc } = await import('../src/doc-model.js');
+    const quotedRaw = await fs.readFile(
+      path.join(repo, 'docs/src/content/docs/drafts/quoted-title.md'),
+      'utf8',
+    );
+    const parsedQuoted = parseDoc(quotedRaw, { id: 'drafts/quoted-title', path: 'x' });
+    expect(parsedQuoted.rawFrontmatter.title).toBe('Fix: A "quoted" #title');
+
+    const badNew = await captureConsole(() =>
+      runCli(['new', '../../outside', '--dir', 'docs'], repo),
+    );
+    expect(badNew.code).toBe(1);
+  });
+
+  it('aborts init without overwriting conflicting non-Starlight files', async () => {
+    const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'docloop-cli-conflict-'));
+    tempDirs.push(repo);
+    execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' });
+    await fs.mkdir(path.join(repo, 'docs'), { recursive: true });
+    await fs.writeFile(path.join(repo, 'docs/package.json'), '{"name":"existing"}\n', 'utf8');
+
+    const res = await captureConsole(() => runCli(['init', '--dir', 'docs'], repo));
+    expect(res.code).toBe(1);
+    const pkg = await fs.readFile(path.join(repo, 'docs/package.json'), 'utf8');
+    expect(pkg).toBe('{"name":"existing"}\n');
+    await expect(fs.access(path.join(repo, 'docs/astro.config.mjs'))).rejects.toThrow();
   });
 });

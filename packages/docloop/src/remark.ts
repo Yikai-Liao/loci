@@ -11,6 +11,7 @@ export interface DocloopRepoConfig {
 export interface DocloopRemarkOptions {
   repo?: DocloopRepoConfig;
   locale?: string;
+  resolveDecisionHref?: (decisionId: string) => string | undefined;
 }
 
 interface DirectiveLike {
@@ -319,9 +320,10 @@ export function buildDirectiveElement(
         ),
       );
       if (supersedes) {
+        const href = options.resolveDecisionHref?.(supersedes) ?? `#${supersedes}`;
         const linkNode: Link = {
           type: 'link',
-          url: `#${supersedes}`,
+          url: href,
           children: [textNode(`${isEn ? 'Supersedes' : '替代'} #${supersedes}`)],
         };
         headChildren.push(
@@ -358,7 +360,8 @@ export function buildDirectiveElement(
     }
 
     case 'embed': {
-      const src = typeof attrs.src === 'string' && attrs.src.trim() ? attrs.src.trim() : '';
+      const rawSrc = typeof attrs.src === 'string' && attrs.src.trim() ? attrs.src.trim() : '';
+      const safeSrc = rawSrc.startsWith('/embeds/') ? rawSrc : '';
       const rawHeight = typeof attrs.height === 'string' ? Number(attrs.height) : 480;
       const height =
         Number.isFinite(rawHeight) && rawHeight > 0 ? Math.round(rawHeight) : 480;
@@ -371,13 +374,13 @@ export function buildDirectiveElement(
           labelChildren.length > 0 ? labelChildren : [textNode(summary)],
         ),
       ];
-      if (src) {
+      if (safeSrc) {
         barChildren.push(
           el(
             'a',
             {
               className: 'docloop-embed__open',
-              href: src,
+              href: safeSrc,
               target: '_blank',
               rel: 'noopener noreferrer',
               title: isEn ? 'Open in new tab' : '在新标签页打开',
@@ -390,22 +393,30 @@ export function buildDirectiveElement(
       const children: Array<Content | CustomMdastNode> = [
         el('div', { className: 'docloop-embed__bar' }, barChildren),
       ];
-      if (src) {
+      if (safeSrc) {
         children.push(
           el('iframe', {
             className: 'docloop-embed__frame',
-            src,
+            src: safeSrc,
             title: summary,
             height: String(height),
             loading: 'lazy',
-            sandbox: 'allow-scripts allow-same-origin',
+            sandbox: 'allow-scripts',
             style: `height:${height}px`,
           }),
         );
       } else {
         children.push(
           el('p', { className: 'docloop-embed__missing' }, [
-            textNode(isEn ? 'Missing embed src attribute.' : '缺少 embed 的 src 属性。'),
+            textNode(
+              rawSrc
+                ? isEn
+                  ? `Blocked non-/embeds/ src: ${rawSrc}`
+                  : `已拦截非站内 /embeds/ 路径：${rawSrc}`
+                : isEn
+                  ? 'Missing embed src attribute.'
+                  : '缺少 embed 的 src 属性。',
+            ),
           ]),
         );
       }
@@ -415,7 +426,7 @@ export function buildDirectiveElement(
         {
           className: 'docloop-block docloop-embed',
           'data-docloop': 'embed',
-          'data-src': src,
+          'data-src': safeSrc,
           'data-height': String(height),
           'data-summary': summary,
         },
