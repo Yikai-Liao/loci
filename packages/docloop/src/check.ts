@@ -322,7 +322,11 @@ export async function checkProject(
       }
 
       const rawBlock = doc.blocks.find(
-        (b) => b.kind === 'decision' && b.line === dec.line && b.attrs.id === dec.id,
+        (b) =>
+          b.kind === 'decision' &&
+          b.line === dec.line &&
+          (typeof b.attrs.id === 'string' && b.attrs.id.trim() ? b.attrs.id.trim() : undefined) ===
+            dec.id,
       );
       const rawStatus = rawBlock?.attrs.status;
       if (
@@ -477,6 +481,16 @@ export async function checkProject(
   for (const item of project.docs) {
     for (const dec of item.doc.decisions) {
       if (!dec.supersedes) continue;
+      if (dec.id && dec.supersedes === dec.id) {
+        issues.push({
+          severity: 'error',
+          rule: 'decision/self-supersede',
+          doc: item.doc.id,
+          line: dec.line,
+          message: `:::decision{#${dec.id}} 不能将 supersedes 指向自身。`,
+        });
+        continue;
+      }
       const targets = decisionIndex.get(dec.supersedes);
       if (!targets || targets.length === 0) {
         issues.push({

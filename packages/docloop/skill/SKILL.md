@@ -38,7 +38,9 @@ description: >-
 - **主动暴露代价与不确定性**：用 `:::risk` 写清失败模式、迁移成本与回滚代价，严禁只写收益隐藏坑点。
 - **不迎合——带证据直说**：当用户提出的方案存在约束冲突、性能隐患或耦合代价时，直接用数据和代码位置指出，给出更好的替代项；不要顺从地把矛盾需求硬缝进去。
 - **每个 `:::ask` 控制在 ≤3 个选项**：并把推荐项放在第一条且以 `(推荐)` 开头，简明写清为什么推荐以及不选其他项的原因（超过 4 个选项会触发 `docloop check` 警告）。
-- **结构用图不用长文**：数据流、状态机和交互原型优先用 `mermaid` 代码块或 `::embed` 交互画布表达，文字只解释“为什么选这样”。
+- **结构用图不用长文**：数据流、状态机和交互原型优先用 `mermaid` 流程图（站点已默认启用 `handDrawn` 手绘模式并自动同步白板配色）或 `::embed` 交互画布表达，文字只解释“为什么选这样”。
+- **荧光笔只划最关键 1–2 句**：在 `:::tldr` 或核心判断中用 `<mark>...</mark>` 标出审阅者最不能错过的 1–2 句结论或风险，切忌整段泛滥高亮。
+- **自绘 SVG 用红笔圈注重点**：若在文档或画布中绘制自定义 SVG 图示，用红笔（`#DC2626` / `var(--dl-pen-red)`）圈出或箭头标明最关键的一步与核心约束。
 - **一页一个决策主题**：如果出现第二个独立命题，另起一篇草稿，避免 3000 字巨型文档。
 - **首屏自洽、草稿通常 < 1500 字**：假设读者只愿意花 2 分钟审阅；代码细节放到 `:::files` 指向具体文件，不把大段源码贴进方案。
 - **不写过程日记**：禁止出现“首先我读取了 X 文件，然后我尝试了 Y 方法，最后我修改了 Z”的流水账。
@@ -48,10 +50,10 @@ description: >-
 当静态文字或 Mermaid 难以说清复杂界面原型、状态流转或交互细节时，可在站点 `public/embeds/<doc-id>/` 下生成独立 HTML 页面并用 `::embed` 嵌入：
 
 - **必须提供文字摘要**：`::embed[概括画布内容与结论的纯文本]{src="/embeds/<doc-id>/name.html" height=420}`；Agent 与无 JS 阅读器依赖这段文字理解画布，缺失摘要会被 `docloop check` 报错拦截。
-- **继承站点主题与自适应高度（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/tokens.css" />`，使用 `var(--dl-bg)`、`var(--dl-surface)`、`var(--dl-ink)`、`var(--dl-accent)`、`var(--dl-border)` 等 token。由于 `::embed` 以 `sandbox="allow-scripts"` 隔离运行（不开放 `allow-same-origin`），画布通过 `postMessage` 与主站同步明暗主题与高度：
+- **继承站点白板工具类与主题同步（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/tokens.css" />`，可直接给 `<body>` 加 `dl-paper`，并复用 `.dl-box`、`.dl-sticky`、`.dl-mark`、`.dl-btn`、`.dl-pen-blue` / `.dl-pen-red` / `.dl-pen-green` 工具类与 `var(--dl-paper)` / `var(--dl-ink)` token，自动跟随白板与暗色黑板切换。由于 `::embed` 以 `sandbox="allow-scripts"` 隔离运行（不开放 `allow-same-origin`），画布通过 `postMessage` 与主站同步明暗主题与高度：
   ```js
   function sendHeight() {
-    window.parent.postMessage({ type: 'docloop:resize', height: document.documentElement.scrollHeight }, '*');
+    window.parent.postMessage({ type: 'docloop:resize', height: document.body.scrollHeight }, '*');
   }
   window.addEventListener('message', (ev) => {
     if (ev.source === window.parent && ev.data?.type === 'docloop:theme') {

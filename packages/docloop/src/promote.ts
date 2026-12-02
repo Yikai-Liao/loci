@@ -54,7 +54,7 @@ function matchesDocTarget(
   fromDocId: string,
   sourceDocId: string,
 ): boolean {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(urlPath) || urlPath.startsWith('//')) {
+  if (!urlPath || /^[a-z][a-z0-9+.-]*:/i.test(urlPath) || urlPath.startsWith('//')) {
     return false;
   }
   if (urlPath.startsWith('/')) {
@@ -92,17 +92,17 @@ export function rewriteDocLinksAst(
     if (node.type === 'link' || node.type === 'definition') {
       const linkNode = node as Link | Definition;
       const url = linkNode.url;
-      if (!url || !linkNode.position?.start?.offset === undefined) return;
+      const startOffset = linkNode.position?.start?.offset;
+      const endOffset = linkNode.position?.end?.offset;
+      if (!url || startOffset === undefined || endOffset === undefined) return;
       const { pathPart, suffix } = splitUrlSuffix(url);
       if (!matchesDocTarget(pathPart, fromId, sourceDocId)) return;
 
-      const startOffset = linkNode.position?.start?.offset;
-      const endOffset = linkNode.position?.end?.offset;
-      if (startOffset === undefined || endOffset === undefined) return;
       const slice = content.slice(startOffset, endOffset);
       const newUrl =
         toHref === '/' ? `/${suffix}` : `${toHref.replace(/\/$/, '')}${pathPart.endsWith('/') || !suffix ? '/' : ''}${suffix}`;
-      const pos = slice.indexOf(url);
+      const sep = linkNode.type === 'link' ? slice.lastIndexOf('](') : slice.indexOf(':');
+      const pos = sep !== -1 ? slice.indexOf(url, sep) : slice.lastIndexOf(url);
       if (pos !== -1) {
         edits.push({
           start: startOffset + pos,
@@ -121,13 +121,13 @@ export function rewriteDocLinksAst(
         attributes?: Record<string, string | null | undefined>;
       };
       const src = dirNode.attributes?.src;
-      if (!src || !src.startsWith(oldEmbedPrefix)) return;
       const startOffset = dirNode.position?.start?.offset;
       const endOffset = dirNode.position?.end?.offset;
-      if (startOffset === undefined || endOffset === undefined) return;
+      if (!src || !src.startsWith(oldEmbedPrefix) || startOffset === undefined || endOffset === undefined) return;
       const slice = content.slice(startOffset, endOffset);
       const newSrc = `${newEmbedPrefix}${src.slice(oldEmbedPrefix.length)}`;
-      const pos = slice.indexOf(src);
+      const attrStart = slice.lastIndexOf('{');
+      const pos = attrStart !== -1 ? slice.indexOf(src, attrStart) : slice.lastIndexOf(src);
       if (pos !== -1) {
         edits.push({
           start: startOffset + pos,
@@ -260,23 +260,45 @@ export async function promoteDoc(
 
     // Gate 3: Simulate post-promote check (status: stable) before mutating disk (enforces D5 retires, embeds, decisions)
     const simulatedParsed = parseDoc(updatedContent, { id: toId, path: targetPath });
+    const simulatedDocs = project.docs.map((d) =>
+      d.doc.id === fromId
+        ? { ...d, doc: simulatedParsed, isDraftDir: false, filePath: targetPath }
+        : d,
+    );
     const simulatedProject = {
       ...project,
-      docs: project.docs.map((d) =>
-        d.doc.id === fromId
-          ? { ...d, doc: simulatedParsed, isDraftDir: false, filePath: targetPath }
-          : d,
-      ),
+      docs: simulatedDocs,
+      docsById: new Map(simulatedDocs.map((d) => [d.doc.id, d])),
     };
     const simulatedCheck = await checkProject(simulatedProject, now);
     const blockingErrors = simulatedCheck.issues.filter(
       (i) => i.severity === 'error' && i.doc === toId,
     );
     if (blockingErrors.length > 0) {
-      // Allow embed/missing-file only if the embed currently lives under fromEmbedDir and will be moved
+      // Allow embed/missing-file ONLY when the exact referenced file exists under fromEmbedDir and will be moved
+      const movableEmbedFiles = new Set<string>();
+      if (hasEmbedDir) {
+        const prefix = `/embeds/${toId}/`;
+        for (const emb of simulatedParsed.embeds) {
+          if (!emb.src || !emb.src.startsWith(prefix)) continue;
+          const relPart = emb.src.split(/[?#]/)[0].slice(prefix.length);
+          const candidateOldFile = path.resolve(fromEmbedDir, relPart);
+          try {
+            await assertSafePathWithinRoot(fromEmbedDir, candidateOldFile);
+            const st = await fs.stat(candidateOldFile);
+            if (st.isFile()) {
+              movableEmbedFiles.add(`public/embeds/${toId}/${relPart}`);
+            }
+          } catch {
+            // missing under fromEmbedDir -> keep blocking error
+          }
+        }
+      }
       const realBlockers = blockingErrors.filter((err) => {
         if (err.rule === 'embed/missing-file' && hasEmbedDir) {
-          return !err.message.includes(`public/embeds/${toId}/`);
+          for (const movable of movableEmbedFiles) {
+            if (err.message.endsWith(movable)) return false;
+          }
         }
         return true;
       });

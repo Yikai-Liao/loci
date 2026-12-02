@@ -230,6 +230,11 @@ export const MERMAID_SPEC = {
   checkRule: '无需额外配置；静态回退时显示原始 Mermaid 源码。',
 } as const;
 
+function fencedMarkdownBlock(source: string): string {
+  const fence = source.includes('```') ? '````' : '```';
+  return `${fence}markdown\n${source}\n${fence}`;
+}
+
 /**
  * Generates compact component reference markdown for SKILL.md (single source of truth).
  */
@@ -257,9 +262,7 @@ export function generateSkillReferenceMarkdown(): string {
     lines.push(`- **文本等价**：${spec.textEquivalent}`);
     lines.push(`- **校验规则**：${spec.checkRule}`);
     lines.push('');
-    lines.push('```markdown');
-    lines.push(spec.exampleSource);
-    lines.push('```');
+    lines.push(fencedMarkdownBlock(spec.exampleSource));
     lines.push('');
   }
   lines.push('### `mermaid`（代码围栏）');
@@ -267,9 +270,7 @@ export function generateSkillReferenceMarkdown(): string {
   lines.push(`- **用途**：${MERMAID_SPEC.summary}`);
   lines.push(`- **校验规则**：${MERMAID_SPEC.checkRule}`);
   lines.push('');
-  lines.push('```markdown');
-  lines.push(MERMAID_SPEC.syntax);
-  lines.push('```');
+  lines.push(fencedMarkdownBlock(MERMAID_SPEC.syntax));
   lines.push('');
   return lines.join('\n');
 }
@@ -293,17 +294,15 @@ export function generateSiteReferenceBody(): string {
     lines.push('');
     lines.push('**原始 Markdown：**');
     lines.push('');
-    lines.push('```markdown');
-    lines.push(spec.exampleSource);
-    lines.push('```');
+    lines.push(fencedMarkdownBlock(spec.exampleSource));
     lines.push('');
     lines.push('**渲染效果：**');
     lines.push('');
     if (spec.name === 'ask') {
       // Stable reference docs cannot contain live :::ask directives (enforced by docloop check),
-      // so we embed the equivalent rendered <docloop-ask> element directly for live preview.
+      // so we embed the equivalent rendered <docloop-ask> element directly inside a <div> block for valid HTML5 nesting.
       lines.push(
-        `<docloop-ask class="docloop-block docloop-ask" data-docloop="ask" data-ask-id="example-feedback-format" data-question="反馈存储采用哪种格式？" id="example-feedback-format"><header class="docloop-block__head docloop-ask__head"><span class="docloop-eyebrow">待拍板 · #example-feedback-format</span><p class="docloop-ask__question">反馈存储采用哪种格式？</p></header><div class="docloop-ask__body"><ul><li>(推荐) 每篇文档一个 append-only JSONL — 与正文解耦，Git diff 冲突极少</li><li>直接写回 Markdown 注释 — 易污染正文且并发修改冲突大</li></ul></div></docloop-ask>`,
+        `<div class="docloop-example-preview">\n<docloop-ask class="docloop-block docloop-ask" data-docloop="ask" data-ask-id="example-feedback-format" data-question="反馈存储采用哪种格式？" id="example-feedback-format"><header class="docloop-block__head docloop-ask__head"><span class="docloop-eyebrow">→ 需要拍板 · #example-feedback-format</span><p class="docloop-ask__question">反馈存储采用哪种格式？</p></header><div class="docloop-ask__body"><ul><li>(推荐) 每篇文档一个 append-only JSONL — 与正文解耦，Git diff 冲突极少</li><li>直接写回 Markdown 注释 — 易污染正文且并发修改冲突大</li></ul></div></docloop-ask>\n</div>`,
       );
     } else {
       lines.push(spec.exampleSource);
@@ -317,9 +316,7 @@ export function generateSiteReferenceBody(): string {
   lines.push('');
   lines.push('**原始 Markdown：**');
   lines.push('');
-  lines.push('```markdown');
-  lines.push(MERMAID_SPEC.syntax);
-  lines.push('```');
+  lines.push(fencedMarkdownBlock(MERMAID_SPEC.syntax));
   lines.push('');
   lines.push('**渲染效果：**');
   lines.push('');

@@ -28,6 +28,7 @@
       "types": "./dist/route-middleware.d.ts",
       "import": "./dist/route-middleware.js"
     },
+    "./styles/fonts.css": "./src/styles/fonts.css",
     "./styles/tokens.css": "./src/styles/tokens.css",
     "./styles/components.css": "./src/styles/components.css",
     "./pages/docloop.astro": "./src/pages/docloop.astro"
@@ -47,7 +48,9 @@
     "sync:docs": "node scripts/sync-reference.mjs"
   },
   "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.2.5",
     "github-slugger": "^2.0.0",
+    "lxgw-wenkai-screen-webfont": "^1.7.0",
     "mdast-util-to-string": "^4.0.0",
     "mermaid": "^11.6.0",
     "picomatch": "^4.0.2",

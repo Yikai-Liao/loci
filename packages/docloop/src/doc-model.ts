@@ -172,6 +172,23 @@ export function parseFilesList(bodyChildren: Content[], fallbackLine: number): D
   return refs;
 }
 
+function applySmartPunctuationForSlug(text: string): string {
+  return text
+    .replace(/---/g, '\u2014')
+    .replace(/--/g, '\u2013')
+    .replace(/\.\.\./g, '\u2026')
+    .replace(/["']/g, (ch) => (ch === '"' ? '\u201d' : '\u2019'));
+}
+
+function collectHeadingSlugText(node: Content | Heading): string {
+  if (node.type === 'inlineCode') return node.value;
+  if (node.type === 'text') return applySmartPunctuationForSlug(node.value);
+  if ('children' in node && Array.isArray(node.children)) {
+    return (node.children as Content[]).map((c) => collectHeadingSlugText(c)).join('');
+  }
+  return toString(node);
+}
+
 export const docMarkdownProcessor = unified()
   .use(remarkParse)
   .use(remarkFrontmatter, ['yaml'])
@@ -254,7 +271,8 @@ export function parseDoc(raw: string, opts: { id: string; path: string }): Parse
     if (node.type === 'heading') {
       const h = node as Heading;
       const text = toString(h).trim();
-      const slug = slugger.slug(text);
+      const slugSource = collectHeadingSlugText(h).trim();
+      const slug = slugger.slug(slugSource || text);
       const line = h.position?.start?.line ?? 1;
       headings.push({ depth: h.depth, slug, text, line });
       anchors.add(slug);

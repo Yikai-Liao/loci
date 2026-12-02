@@ -11,7 +11,38 @@ export interface DocloopRepoConfig {
 export interface DocloopRemarkOptions {
   repo?: DocloopRepoConfig;
   locale?: string;
+  base?: string;
+  resolveLocale?: (filePath: string) => string;
   resolveDecisionHref?: (decisionId: string) => string | undefined;
+}
+
+function sanitizeEmbedSrc(rawSrc: string): string {
+  const trimmed = rawSrc.trim();
+  if (!trimmed || trimmed.includes('\\') || trimmed.includes('\0')) return '';
+  const qIdx = trimmed.search(/[?#]/);
+  const pathPart = qIdx === -1 ? trimmed : trimmed.slice(0, qIdx);
+  const suffix = qIdx === -1 ? '' : trimmed.slice(qIdx);
+  if (!pathPart.startsWith('/')) return '';
+  const segments = pathPart.split('/');
+  const resolved: string[] = [];
+  for (const seg of segments) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (resolved.length === 0) return '';
+      resolved.pop();
+    } else {
+      resolved.push(seg);
+    }
+  }
+  const normalized = `/${resolved.join('/')}`;
+  if (!normalized.startsWith('/embeds/') || normalized === '/embeds/') return '';
+  return `${normalized}${suffix}`;
+}
+
+function prefixRemarkBase(href: string, base: string | undefined): string {
+  const b = (base ?? '/').replace(/\/+$/, '');
+  if (!b) return href;
+  return href === '/' ? `${b}/` : `${b}${href}`;
 }
 
 interface DirectiveLike {
@@ -210,7 +241,13 @@ export function buildDirectiveElement(
       const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : '';
       const headerChildren: Array<Content | CustomMdastNode> = [
         el('span', { className: 'docloop-eyebrow' }, [
-          textNode(id ? `${isEn ? 'Author Query' : '待拍板'} · #${id}` : isEn ? 'Author Query (missing #id)' : '待拍板（缺少 #id）'),
+          textNode(
+            id
+              ? `${isEn ? '→ Decision needed' : '→ 需要拍板'} · #${id}`
+              : isEn
+                ? '→ Decision needed (missing #id)'
+                : '→ 需要拍板（缺少 #id）',
+          ),
         ]),
         el(
           'p',
@@ -265,7 +302,7 @@ export function buildDirectiveElement(
       if (chosen) {
         headChildren.push(
           el('span', { className: 'docloop-badge docloop-badge--chosen' }, [
-            textNode(isEn ? 'Chosen' : '选定'),
+            textNode(isEn ? '★ Chosen' : '★ 选定'),
           ]),
         );
       }
@@ -352,7 +389,7 @@ export function buildDirectiveElement(
           : [textNode(isEn ? 'Cost & Uncertainty' : '代价与不确定性')];
       return el('aside', { className: 'docloop-block docloop-risk', 'data-docloop': 'risk' }, [
         el('header', { className: 'docloop-block__head docloop-risk__head' }, [
-          el('span', { className: 'docloop-eyebrow' }, [textNode(isEn ? 'RISK' : '风险与代价')]),
+          el('span', { className: 'docloop-eyebrow' }, [textNode(isEn ? '⚠ RISK' : '⚠ 风险与代价')]),
           el('span', { className: 'docloop-risk__title' }, titleChildren),
         ]),
         el('div', { className: 'docloop-risk__body' }, bodyChildren),
@@ -361,7 +398,8 @@ export function buildDirectiveElement(
 
     case 'embed': {
       const rawSrc = typeof attrs.src === 'string' && attrs.src.trim() ? attrs.src.trim() : '';
-      const safeSrc = rawSrc.startsWith('/embeds/') ? rawSrc : '';
+      const cleanEmbedSrc = sanitizeEmbedSrc(rawSrc);
+      const safeSrc = cleanEmbedSrc ? prefixRemarkBase(cleanEmbedSrc, options.base) : '';
       const rawHeight = typeof attrs.height === 'string' ? Number(attrs.height) : 480;
       const height =
         Number.isFinite(rawHeight) && rawHeight > 0 ? Math.round(rawHeight) : 480;
@@ -400,7 +438,6 @@ export function buildDirectiveElement(
             src: safeSrc,
             title: summary,
             height: String(height),
-            loading: 'lazy',
             sandbox: 'allow-scripts',
             style: `height:${height}px`,
           }),
@@ -503,8 +540,16 @@ function transformChildren(
  * Must run BEFORE Starlight's remarkDirectivesRestoration.
  */
 export function remarkDocloop(options: DocloopRemarkOptions = {}) {
-  return function transformer(tree: Root) {
-    tree.children = transformChildren(tree.children as Content[], options) as Root['children'];
+  return function transformer(tree: Root, file?: { path?: string; history?: string[] }) {
+    const filePath = file?.path ?? file?.history?.[0];
+    const effectiveOptions =
+      options.resolveLocale && filePath
+        ? { ...options, locale: options.resolveLocale(String(filePath)) || options.locale }
+        : options;
+    tree.children = transformChildren(
+      tree.children as Content[],
+      effectiveOptions,
+    ) as Root['children'];
   };
 }
 

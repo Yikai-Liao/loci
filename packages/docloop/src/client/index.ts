@@ -47,26 +47,26 @@ function isEnLocale(locale: string | undefined): boolean {
 function buildLabels(isEn: boolean) {
   return isEn
     ? {
-        commentBtn: 'Comment',
+        commentBtn: '✎ Note',
         commentsCount: (n: number) => `${n} note${n > 1 ? 's' : ''}`,
         quoteLabel: 'Quoted text',
-        placeholder: 'Write your review feedback, rationale, or question…',
+        placeholder: 'Jot your review note, concern, or suggestion…',
         submitComment: 'Submit Feedback',
         copyMd: 'Copy as Markdown',
         copied: 'Copied',
         copyFailed: 'Clipboard unavailable — copy manually below:',
         cancel: 'Cancel',
         submitAnswer: 'Submit Decision',
-        recommended: 'Recommended',
-        askPlaceholder: 'Optional rationale or note…',
+        recommended: '★ Recommended',
+        askPlaceholder: 'Jot down your rationale on the scratchpad…',
         chooseFirst: 'Select an option first.',
         enterComment: 'Please write feedback text first.',
         openBadge: 'Open',
-        resolvedBadge: 'Resolved',
+        resolvedBadge: '✓ Resolved',
         orphanBadge: 'Orphaned anchor',
         resolvedBy: 'Resolved',
-        panelTitle: 'Page Feedback',
-        panelBtn: (pending: number) => (pending > 0 ? `Review (${pending})` : 'Review'),
+        panelTitle: 'Page Notes',
+        panelBtn: (pending: number) => (pending > 0 ? `✎ Notes (${pending})` : '✎ Notes'),
         filterPending: 'Pending',
         filterAll: 'All',
         copyAllForAgent: 'Copy All Pending Feedback for Agent',
@@ -77,26 +77,26 @@ function buildLabels(isEn: boolean) {
         expandEmbed: 'Fullscreen',
       }
     : {
-        commentBtn: '批注',
+        commentBtn: '✎ 贴便利贴',
         commentsCount: (n: number) => `${n} 条反馈`,
         quoteLabel: '引用原文',
-        placeholder: '写下你的评审意见、担忧或修改建议…',
+        placeholder: '在便利贴写下你的评审意见、担忧或修改建议…',
         submitComment: '提交批注',
         copyMd: '复制为 Markdown',
         copied: '已复制',
         copyFailed: '剪贴板写入被拦截，请手动全选复制以下内容：',
         cancel: '取消',
         submitAnswer: '提交拍板',
-        recommended: '推荐',
-        askPlaceholder: '补充理由或附加条件（可选）…',
+        recommended: '★ 推荐',
+        askPlaceholder: '在草稿本写下你的想法（可选）…',
         chooseFirst: '请先选择一个方案。',
         enterComment: '请先填写批注内容。',
-        openBadge: '待处理',
-        resolvedBadge: '已解决',
+        openBadge: '📌 待处理',
+        resolvedBadge: '✓ 已核销',
         orphanBadge: '锚点已漂移',
         resolvedBy: '已处理',
-        panelTitle: '本页反馈清单',
-        panelBtn: (pending: number) => (pending > 0 ? `待处理反馈 (${pending})` : '评审反馈'),
+        panelTitle: '本页便利贴清单',
+        panelBtn: (pending: number) => (pending > 0 ? `✎ 便利贴 (${pending})` : '✎ 评审便利贴'),
         filterPending: '仅看待处理',
         filterAll: '全部',
         copyAllForAgent: '复制全部待处理反馈给 Agent',
@@ -536,9 +536,11 @@ class DocloopEmbedElement extends HTMLElement {
         const rawH = Number(data.height);
         if (!Number.isFinite(rawH) || rawH <= 0) return;
         const minH = Number(this.dataset.height || 0);
-        const targetH = Math.min(2400, Math.max(minH, Math.ceil(rawH) + 4));
-        iframe.style.height = `${targetH}px`;
-        iframe.height = String(targetH);
+        const targetH = Math.min(2400, Math.max(minH, Math.ceil(rawH)));
+        if (iframe.height !== String(targetH)) {
+          iframe.style.height = `${targetH}px`;
+          iframe.height = String(targetH);
+        }
       }
     };
 
@@ -583,10 +585,16 @@ class DocloopMermaidElement extends HTMLElement {
   private observer?: MutationObserver;
   private renderedTheme = '';
 
+  private resolveTheme(): 'light' | 'dark' {
+    const explicit = document.documentElement.dataset.theme;
+    if (explicit === 'dark' || explicit === 'light') return explicit;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
   connectedCallback(): void {
     void this.renderDiagram();
     this.observer = new MutationObserver(() => {
-      const currentTheme = document.documentElement.dataset.theme ?? 'light';
+      const currentTheme = this.resolveTheme();
       if (currentTheme !== this.renderedTheme) {
         void this.renderDiagram();
       }
@@ -608,14 +616,46 @@ class DocloopMermaidElement extends HTMLElement {
     const code = (sourceEl.textContent ?? '').trim();
     if (!code) return;
 
-    const themeMode = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'neutral';
-    this.renderedTheme = document.documentElement.dataset.theme ?? 'light';
+    const theme = this.resolveTheme();
+    const isDark = theme === 'dark';
+    this.renderedTheme = theme;
+
+    const styles = getComputedStyle(document.documentElement);
+    const tok = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
+    const paper = tok('--dl-paper', isDark ? '#1f2428' : '#fcfbf7');
+    const ink = tok('--dl-ink', isDark ? '#e7e5e0' : '#1f2937');
+    const inkSoft = tok('--dl-ink-soft', isDark ? '#b6bdc6' : '#4b5563');
+    const penBlue = tok('--dl-pen-blue', isDark ? '#60a5fa' : '#2563eb');
+    const stickyYellow = tok('--dl-sticky-yellow', isDark ? '#3d3920' : '#fef9c3');
+    const stickyMint = tok('--dl-sticky-mint', isDark ? '#1f3a2c' : '#dcfce7');
+    const handFont = tok('--dl-font-hand', "'LXGW WenKai Screen', 'Kaiti SC', sans-serif");
 
     try {
       const { default: mermaid } = await import('mermaid');
       mermaid.initialize({
         startOnLoad: false,
-        theme: themeMode,
+        look: 'handDrawn',
+        handDrawnSeed: 42,
+        theme: 'base',
+        themeVariables: {
+          fontFamily: handFont,
+          background: paper,
+          primaryColor: isDark ? '#2a3138' : '#ffffff',
+          primaryTextColor: ink,
+          primaryBorderColor: penBlue,
+          secondaryColor: stickyYellow,
+          secondaryTextColor: ink,
+          secondaryBorderColor: inkSoft,
+          tertiaryColor: stickyMint,
+          tertiaryTextColor: ink,
+          lineColor: ink,
+          textColor: ink,
+          mainBkg: isDark ? '#2a3138' : '#ffffff',
+          nodeBorder: penBlue,
+          clusterBkg: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(254, 249, 195, 0.35)',
+          clusterBorder: inkSoft,
+          edgeLabelBackground: paper,
+        },
         securityLevel: 'strict',
       });
       const id = `docloop-mermaid-${++mermaidSeq}`;

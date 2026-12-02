@@ -20,6 +20,8 @@ function getPackageRoot(): string {
   return path.resolve(here, '..');
 }
 
+const BOOLEAN_FLAGS = new Set(['json', 'all', 'help']);
+
 function parseArgs(argv: string[]): {
   command?: string;
   positionals: string[];
@@ -38,7 +40,7 @@ function parseArgs(argv: string[]): {
       } else {
         const key = arg.slice(2);
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith('--')) {
+        if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith('--')) {
           flags[key] = next;
           i++;
         } else {
@@ -165,13 +167,16 @@ async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Pr
 
       if (rel === 'package.json.tmpl') {
         destRel = 'package.json';
+        const safePkgName = JSON.stringify(`${repoName}-docs`).slice(1, -1);
+        const safeDep = JSON.stringify(docloopDep).slice(1, -1);
         transform = (raw) =>
           raw
-            .replaceAll('{{pkgName}}', `${repoName}-docs`)
-            .replaceAll('{{docloopDep}}', docloopDep);
+            .replaceAll('{{pkgName}}', safePkgName)
+            .replaceAll('{{docloopDep}}', safeDep);
       } else if (rel === 'astro.config.mjs.tmpl') {
         destRel = 'astro.config.mjs';
-        transform = (raw) => raw.replaceAll('{{title}}', `${repoName} Docs`);
+        const safeTitle = `${repoName} Docs`.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        transform = (raw) => raw.replaceAll('{{title}}', safeTitle);
       }
 
       const dest = path.join(siteDir, destRel);
@@ -208,7 +213,8 @@ async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Pr
     console.log(`\n2) src/content.config.ts:`);
     console.log(`   import { docloopSchema } from 'docloop/schema';`);
     console.log(`   // schema: docsSchema({ extend: docloopSchema })`);
-    console.log(`\n3) 在 starlight sidebar 中增加草稿区分组：`);
+    console.log(`\n3) 在 starlight sidebar 中增加评审台与草稿区分组：`);
+    console.log(`   { label: '评审台 · Review Desk', link: '/docloop/' },`);
     console.log(`   { label: '草稿区', items: [{ autogenerate: { directory: 'drafts' } }] }`);
   }
 

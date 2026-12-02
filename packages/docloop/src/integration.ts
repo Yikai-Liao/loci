@@ -244,6 +244,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
         command,
       }) {
         const customCss = [
+          'docloop/styles/fonts.css',
           'docloop/styles/tokens.css',
           'docloop/styles/components.css',
           ...(config.customCss ?? []),
@@ -294,7 +295,12 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                         // fallback to defaultLang
                       }
                     }
-                    return { repo: options.repo, locale, resolveDecisionHref };
+                    return {
+                      repo: options.repo,
+                      locale,
+                      base: astroConfig.base,
+                      resolveDecisionHref,
+                    };
                   }),
                 );
               } else if (
@@ -303,13 +309,40 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
               ) {
                 processor.options.remarkPlugins.push([
                   remarkDocloop,
-                  { repo: options.repo, locale: defaultLang, resolveDecisionHref },
+                  {
+                    repo: options.repo,
+                    locale: defaultLang,
+                    base: astroConfig.base,
+                    resolveLocale: (fp: string) => {
+                      try {
+                        return absolutePathToLang(fp) || defaultLang;
+                      } catch {
+                        return defaultLang;
+                      }
+                    },
+                    resolveDecisionHref,
+                  },
                 ]);
               } else {
                 updateAstroConfig({
                   markdown: {
                     remarkPlugins: [
-                      [remarkDocloop, { repo: options.repo, locale: defaultLang, resolveDecisionHref }],
+                      [
+                        remarkDocloop,
+                        {
+                          repo: options.repo,
+                          locale: defaultLang,
+                          base: astroConfig.base,
+                          resolveLocale: (fp: string) => {
+                            try {
+                              return absolutePathToLang(fp) || defaultLang;
+                            } catch {
+                              return defaultLang;
+                            }
+                          },
+                          resolveDecisionHref,
+                        },
+                      ],
                     ],
                   },
                 });
@@ -397,7 +430,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                 const urlStr = req.url ?? '/';
                 const reqUrl = new URL(urlStr, 'http://localhost');
 
-                if (reqUrl.pathname === '/docloop/tokens.css') {
+                const prefixedTokensPath = prefixBase('/docloop/tokens.css', cachedBaseUrl);
+                if (reqUrl.pathname === '/docloop/tokens.css' || reqUrl.pathname === prefixedTokensPath) {
                   try {
                     const css = await fs.readFile(tokensPath, 'utf8');
                     res.statusCode = 200;
@@ -412,7 +446,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                   }
                 }
 
-                if (reqUrl.pathname !== '/__docloop/feedback') {
+                const prefixedFeedbackPath = prefixBase('/__docloop/feedback', cachedBaseUrl);
+                if (reqUrl.pathname !== '/__docloop/feedback' && reqUrl.pathname !== prefixedFeedbackPath) {
                   return next();
                 }
 
@@ -481,7 +516,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       anchor,
                       kind,
                       choice,
-                      text: text || (choice ? `选择：${choice}` : ''),
+                      text,
                       quote: quote || undefined,
                       author: 'reviewer',
                     });

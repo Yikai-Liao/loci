@@ -237,12 +237,27 @@ export async function withDocloopLock<T>(
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== 'EEXIST') throw err;
-      // Clear stale lock older than 30s
+      // Clear stale lock only when older than 30s and owner process is no longer alive (or >5m old)
       try {
         const stat = await fs.stat(lockPath);
-        if (Date.now() - stat.mtimeMs > 30000) {
-          await fs.unlink(lockPath).catch(() => {});
-          continue;
+        const ageMs = Date.now() - stat.mtimeMs;
+        if (ageMs > 30000) {
+          let ownerAlive = false;
+          if (ageMs < 300000) {
+            try {
+              const info = JSON.parse(await fs.readFile(lockPath, 'utf8')) as { pid?: number };
+              if (typeof info.pid === 'number' && info.pid > 0) {
+                process.kill(info.pid, 0);
+                ownerAlive = true;
+              }
+            } catch {
+              ownerAlive = false;
+            }
+          }
+          if (!ownerAlive) {
+            await fs.unlink(lockPath).catch(() => {});
+            continue;
+          }
         }
       } catch {
         continue;
