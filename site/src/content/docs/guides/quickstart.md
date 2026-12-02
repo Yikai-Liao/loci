@@ -46,7 +46,7 @@ CLI 会生成 `docs/src/content/docs/design/auth/auth-token.md`（frontmatter `s
 
 1. 在 `h2` / `h3` 标题或 `:::decision` 旁点击 **批注**（支持鼠标先选中正文再点击，自动附带原文引用）。
 2. 在 `:::ask` 卡片里直接选择推荐项或备选项，附带理由点击 **提交拍板**。
-3. 打开 **[评审台收件箱](/docloop/)** 或页面右下角 **待处理反馈** 抽屉集中追踪所有 `draft` / `aligned` 文档与待处理意见。
+3. 打开 **[评审台收件箱](../../docloop/)** 或页面右下角 **待处理反馈** 抽屉集中追踪所有 `draft` / `aligned` 文档与待处理意见。
 
 在本地开发模式下，反馈会实时追加写入 `docs/.docloop/feedback/<doc-id>.jsonl`。
 

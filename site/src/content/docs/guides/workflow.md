@@ -19,7 +19,7 @@ flowchart LR
   S -->|被新方案取代| X[superseded · 已替代]
 ```
 
-所有 `status: draft` 与 `status: aligned` 的文档会自动加上侧栏状态徽章，并汇总到 **[评审台（`/docloop/`）](/docloop/)** 的收件箱中按主题分组与优先级排序。
+所有 `status: draft` 与 `status: aligned` 的文档会自动加上侧栏状态徽章，并汇总到 **[评审台（`/docloop/`）](../../docloop/)** 的收件箱中按主题分组与优先级排序。
 
 ## 为什么不在正文里写反馈？
 

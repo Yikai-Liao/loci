@@ -2,7 +2,12 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import docloop from 'docloop';
 
+const site = process.env.DOCLOOP_SITE || undefined;
+const base = process.env.DOCLOOP_BASE || '/';
+
 export default defineConfig({
+  ...(site ? { site } : {}),
+  base,
   integrations: [
     starlight({
       title: 'docloop',

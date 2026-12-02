@@ -786,6 +786,32 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
               const project = await loadProject(setupSiteRoot);
               const llmsTxt = buildLlmsIndexMarkdown(project, docloopMode, options.repo);
               await fs.writeFile(path.join(outDir, 'llms.txt'), llmsTxt, 'utf8');
+
+              // Rewrite root-relative /docloop/ asset references inside built embeds when
+              // deployed under a non-root base path (e.g. GitHub Pages /<repo>/).
+              const normalizedBase = (cachedBaseUrl ?? '/').replace(/\/+$/, '');
+              const outEmbedsDir = path.join(outDir, 'embeds');
+              if (normalizedBase && normalizedBase !== '/' && fsSync.existsSync(outEmbedsDir)) {
+                const rewriteDir = async (dirPath: string): Promise<void> => {
+                  const entries = await fs.readdir(dirPath, { withFileTypes: true });
+                  for (const entry of entries) {
+                    const full = path.join(dirPath, entry.name);
+                    if (entry.isDirectory()) {
+                      await rewriteDir(full);
+                    } else if (entry.isFile() && /\.html?$/i.test(entry.name)) {
+                      const raw = await fs.readFile(full, 'utf8');
+                      const updated = raw.replace(
+                        /(\b(?:href|src)\s*=\s*["'])\/docloop\//g,
+                        `$1${normalizedBase}/docloop/`,
+                      );
+                      if (updated !== raw) {
+                        await fs.writeFile(full, updated, 'utf8');
+                      }
+                    }
+                  }
+                };
+                await rewriteDir(outEmbedsDir);
+              }
             },
           },
         };
