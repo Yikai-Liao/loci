@@ -32,19 +32,23 @@
 }
 
 :root[data-theme='dark'] .dl-sticky {
-  border-color: var(--dl-warn);
+  background: linear-gradient(rgba(250, 204, 21, 0.10), rgba(250, 204, 21, 0.10)), #252b31;
+  border-color: #facc15;
 }
 
 :root[data-theme='dark'] .dl-sticky--mint {
-  border-color: var(--dl-pen-green);
+  background: linear-gradient(rgba(74, 222, 128, 0.10), rgba(74, 222, 128, 0.10)), #252b31;
+  border-color: #4ade80;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .dl-sticky {
-    border-color: var(--dl-warn);
+    background: linear-gradient(rgba(250, 204, 21, 0.10), rgba(250, 204, 21, 0.10)), #252b31;
+    border-color: #facc15;
   }
   :root:not([data-theme='light']) .dl-sticky--mint {
-    border-color: var(--dl-pen-green);
+    background: linear-gradient(rgba(74, 222, 128, 0.10), rgba(74, 222, 128, 0.10)), #252b31;
+    border-color: #4ade80;
   }
 }
 
@@ -63,7 +67,7 @@
   padding: 0.35rem 0.9rem;
   border: var(--dl-border-width, 1.5px) solid var(--dl-pen-blue);
   border-radius: var(--dl-radius-pill);
-  background: var(--dl-surface);
+  background: var(--dl-paper);
   color: var(--dl-pen-blue);
   font-family: var(--dl-font-hand);
   font-size: 0.88rem;

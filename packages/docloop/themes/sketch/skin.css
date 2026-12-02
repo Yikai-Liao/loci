@@ -250,16 +250,22 @@ h1#_top,
 
 .expressive-code .frame {
   box-shadow: none !important;
-  border-radius: var(--dl-radius-sm) !important;
+  border-radius: var(--dl-radius-box) !important;
 }
 
 .expressive-code .frame pre {
   position: relative;
-  border: 0 !important;
-  border-left: 3.5px solid var(--dl-pen-blue) !important;
-  border-radius: 0 var(--dl-radius-sm) var(--dl-radius-sm) 0 !important;
+  border: 1.5px solid var(--dl-border-strong) !important;
+  border-left: 4px solid var(--dl-pen-blue) !important;
+  border-radius: var(--dl-radius-box) !important;
   background: var(--dl-surface) !important;
-  box-shadow: none !important;
+  box-shadow: 2px 2px 0 rgba(31, 41, 55, 0.08) !important;
+}
+
+:root[data-theme='dark'] .expressive-code .frame pre {
+  border-color: var(--dl-border) !important;
+  border-left-color: var(--dl-pen-blue) !important;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.3) !important;
 }
 
 .expressive-code .frame pre > code {
@@ -439,27 +445,87 @@ docloop-mermaid.docloop-mermaid {
   opacity: 0.92;
 }
 
+:root[data-theme='dark'] .sl-banner {
+  background: linear-gradient(rgba(250, 204, 21, 0.10), rgba(250, 204, 21, 0.10)), #1f2428 !important;
+  border-bottom-color: #f87171;
+}
+
 :root[data-theme='dark'] .docloop-thread {
-  border: 1.5px dashed rgba(250, 204, 21, 0.45);
+  background: linear-gradient(rgba(250, 204, 21, 0.10), rgba(250, 204, 21, 0.10)), #252b31;
+  border: 1.5px dashed #facc15;
 }
 
 :root[data-theme='dark'] .docloop-thread--resolved {
-  border-color: rgba(74, 222, 128, 0.42);
+  background: linear-gradient(rgba(74, 222, 128, 0.10), rgba(74, 222, 128, 0.10)), #252b31;
+  border-color: #4ade80;
+}
+
+:root[data-theme='dark'] .docloop-thread--resolved .docloop-thread__text {
+  color: #cbd5e1;
+  text-decoration-color: #94a3b8;
+  opacity: 0.9;
 }
 
 :root[data-theme='dark'] .docloop-ask__option:has(input:checked) {
-  border-color: rgba(96, 165, 250, 0.48);
+  background: linear-gradient(rgba(96, 165, 250, 0.12), rgba(96, 165, 250, 0.12)), #252b31;
+  border-color: #60a5fa;
+}
+
+:root[data-theme='dark'] .docloop-mermaid__stage svg g.key .basic.label-container > path:first-child {
+  stroke: rgba(250, 204, 21, 0.12) !important;
+}
+
+:root[data-theme='dark'] .docloop-mermaid__stage svg g.key .basic.label-container > path:last-child {
+  stroke: #f87171 !important;
+}
+
+:root[data-theme='dark'] .docloop-mermaid__stage svg .flowchart-link,
+:root[data-theme='dark'] .docloop-mermaid__stage svg .edgePath path {
+  stroke: #cbd5e1 !important;
+}
+
+:root[data-theme='dark'] .docloop-mermaid__stage svg .marker,
+:root[data-theme='dark'] .docloop-mermaid__stage svg .arrowheadPath {
+  fill: #cbd5e1 !important;
+  stroke: #cbd5e1 !important;
 }
 
 @media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .sl-banner {
+    background: linear-gradient(rgba(250, 204, 21, 0.10), rgba(250, 204, 21, 0.10)), #1f2428 !important;
+    border-bottom-color: #f87171;
+  }
   :root:not([data-theme='light']) .docloop-thread {
-    border: 1.5px dashed rgba(250, 204, 21, 0.45);
+    background: linear-gradient(rgba(250, 204, 21, 0.10), rgba(250, 204, 21, 0.10)), #252b31;
+    border: 1.5px dashed #facc15;
   }
   :root:not([data-theme='light']) .docloop-thread--resolved {
-    border-color: rgba(74, 222, 128, 0.42);
+    background: linear-gradient(rgba(74, 222, 128, 0.10), rgba(74, 222, 128, 0.10)), #252b31;
+    border-color: #4ade80;
+  }
+  :root:not([data-theme='light']) .docloop-thread--resolved .docloop-thread__text {
+    color: #cbd5e1;
+    text-decoration-color: #94a3b8;
+    opacity: 0.9;
   }
   :root:not([data-theme='light']) .docloop-ask__option:has(input:checked) {
-    border-color: rgba(96, 165, 250, 0.48);
+    background: linear-gradient(rgba(96, 165, 250, 0.12), rgba(96, 165, 250, 0.12)), #252b31;
+    border-color: #60a5fa;
+  }
+  :root:not([data-theme='light']) .docloop-mermaid__stage svg g.key .basic.label-container > path:first-child {
+    stroke: rgba(250, 204, 21, 0.12) !important;
+  }
+  :root:not([data-theme='light']) .docloop-mermaid__stage svg g.key .basic.label-container > path:last-child {
+    stroke: #f87171 !important;
+  }
+  :root:not([data-theme='light']) .docloop-mermaid__stage svg .flowchart-link,
+  :root:not([data-theme='light']) .docloop-mermaid__stage svg .edgePath path {
+    stroke: #cbd5e1 !important;
+  }
+  :root:not([data-theme='light']) .docloop-mermaid__stage svg .marker,
+  :root:not([data-theme='light']) .docloop-mermaid__stage svg .arrowheadPath {
+    fill: #cbd5e1 !important;
+    stroke: #cbd5e1 !important;
   }
 }
 

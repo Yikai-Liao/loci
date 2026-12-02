@@ -117,8 +117,8 @@
     --dl-pen-blue: #60a5fa;
     --dl-pen-red: #f87171;
     --dl-pen-green: #4ade80;
-    --dl-highlighter: rgba(250, 204, 21, 0.22);
-    --dl-sticky-yellow: rgba(250, 204, 21, 0.12);
+    --dl-highlighter: rgba(250, 204, 21, 0.14);
+    --dl-sticky-yellow: rgba(250, 204, 21, 0.10);
     --dl-sticky-mint: rgba(74, 222, 128, 0.10);
     --dl-tape-bg: rgba(255, 255, 255, 0.22);
     --dl-tape-border: rgba(255, 255, 255, 0.42);
@@ -133,13 +133,13 @@
     --dl-accent: var(--dl-pen-blue);
     --dl-accent-hover: #93c5fd;
     --dl-accent-ink: #111827;
-    --dl-accent-soft: rgba(96, 165, 250, 0.12);
+    --dl-accent-soft: rgba(96, 165, 250, 0.11);
     --dl-info: var(--dl-pen-blue);
-    --dl-info-soft: rgba(96, 165, 250, 0.12);
+    --dl-info-soft: rgba(96, 165, 250, 0.11);
     --dl-success: var(--dl-pen-green);
-    --dl-success-soft: rgba(74, 222, 128, 0.12);
+    --dl-success-soft: rgba(74, 222, 128, 0.11);
     --dl-warn: #fbbf24;
-    --dl-warn-soft: rgba(250, 204, 21, 0.16);
+    --dl-warn-soft: rgba(250, 204, 21, 0.12);
     --dl-danger: var(--dl-pen-red);
     --dl-danger-soft: rgba(248, 113, 113, 0.10);
 
@@ -188,8 +188,8 @@
   --dl-pen-blue: #60a5fa;
   --dl-pen-red: #f87171;
   --dl-pen-green: #4ade80;
-  --dl-highlighter: rgba(250, 204, 21, 0.22);
-  --dl-sticky-yellow: rgba(250, 204, 21, 0.12);
+  --dl-highlighter: rgba(250, 204, 21, 0.14);
+  --dl-sticky-yellow: rgba(250, 204, 21, 0.10);
   --dl-sticky-mint: rgba(74, 222, 128, 0.10);
   --dl-tape-bg: rgba(255, 255, 255, 0.22);
   --dl-tape-border: rgba(255, 255, 255, 0.42);
@@ -204,13 +204,13 @@
   --dl-accent: var(--dl-pen-blue);
   --dl-accent-hover: #93c5fd;
   --dl-accent-ink: #111827;
-  --dl-accent-soft: rgba(96, 165, 250, 0.12);
+  --dl-accent-soft: rgba(96, 165, 250, 0.11);
   --dl-info: var(--dl-pen-blue);
-  --dl-info-soft: rgba(96, 165, 250, 0.12);
+  --dl-info-soft: rgba(96, 165, 250, 0.11);
   --dl-success: var(--dl-pen-green);
-  --dl-success-soft: rgba(74, 222, 128, 0.12);
+  --dl-success-soft: rgba(74, 222, 128, 0.11);
   --dl-warn: #fbbf24;
-  --dl-warn-soft: rgba(250, 204, 21, 0.16);
+  --dl-warn-soft: rgba(250, 204, 21, 0.12);
   --dl-danger: var(--dl-pen-red);
   --dl-danger-soft: rgba(248, 113, 113, 0.10);
 

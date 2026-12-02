@@ -88,8 +88,8 @@ function buildLabels(isEn: boolean) {
         noThreads: 'No feedback items yet.',
         staticHint: 'Static preview mode: copy Markdown to paste into PR / Agent chat.',
         askCopyHint: 'Paste into PR comment or Agent chat',
-        sourceToggle: 'Mermaid source',
-        expandEmbed: 'Fullscreen',
+        sourceToggle: 'Source',
+        expandEmbed: '⛶ Fullscreen',
       }
     : {
         commentBtn: '✎ 贴便利贴',
@@ -119,7 +119,7 @@ function buildLabels(isEn: boolean) {
         staticHint: '静态预览模式：可复制为 Markdown 后粘贴至 PR 评论或 Agent 对话。',
         askCopyHint: '复制后粘贴至 PR 评论或 Agent 对话',
         sourceToggle: '源码',
-        expandEmbed: '全屏',
+        expandEmbed: '⛶ 全屏',
       };
 }
 
@@ -577,6 +577,7 @@ class DocloopEmbedElement extends HTMLElement {
     });
 
     if (bar && !bar.querySelector('.docloop-embed__expand')) {
+      bar.querySelector('.docloop-embed__open')?.remove();
       const labels = buildLabels(isEnLocale(activeStore?.pageData.locale));
       const expandBtn = document.createElement('button');
       expandBtn.type = 'button';
@@ -605,7 +606,10 @@ let mermaidSeq = 0;
 
 class DocloopMermaidElement extends HTMLElement {
   private observer?: MutationObserver;
+  private mqNarrow?: MediaQueryList;
+  private onMediaChange?: () => void;
   private renderedTheme = '';
+  private renderedNarrow: boolean | null = null;
 
   private resolveTheme(): 'light' | 'dark' {
     const explicit = document.documentElement.dataset.theme;
@@ -614,6 +618,15 @@ class DocloopMermaidElement extends HTMLElement {
   }
 
   connectedCallback(): void {
+    this.mqNarrow = window.matchMedia?.('(max-width: 639px)');
+    this.onMediaChange = () => {
+      const narrow = Boolean(this.mqNarrow?.matches);
+      if (narrow !== this.renderedNarrow) {
+        void this.renderDiagram();
+      }
+    };
+    this.mqNarrow?.addEventListener('change', this.onMediaChange);
+
     void this.renderDiagram();
     this.observer = new MutationObserver(() => {
       const currentTheme = this.resolveTheme();
@@ -629,18 +642,27 @@ class DocloopMermaidElement extends HTMLElement {
 
   disconnectedCallback(): void {
     this.observer?.disconnect();
+    if (this.mqNarrow && this.onMediaChange) {
+      this.mqNarrow.removeEventListener('change', this.onMediaChange);
+    }
   }
 
   async renderDiagram(): Promise<void> {
     const stage = this.querySelector<HTMLElement>('.docloop-mermaid__stage');
     const sourceEl = this.querySelector<HTMLElement>('.docloop-mermaid__source');
     if (!stage || !sourceEl) return;
-    const code = (sourceEl.textContent ?? '').trim();
-    if (!code) return;
+    const rawCode = (sourceEl.textContent ?? '').trim();
+    if (!rawCode) return;
+
+    const isNarrow = Boolean(this.mqNarrow?.matches);
+    const code = isNarrow
+      ? rawCode.replace(/^(\s*(?:flowchart|graph)\s+)LR\b/m, '$1TD')
+      : rawCode;
 
     const theme = this.resolveTheme();
     const isDark = theme === 'dark';
     this.renderedTheme = theme;
+    this.renderedNarrow = isNarrow;
 
     const styles = getComputedStyle(document.documentElement);
     const tok = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
@@ -648,11 +670,12 @@ class DocloopMermaidElement extends HTMLElement {
     const ink = tok('--dl-ink', isDark ? '#e7e5e0' : '#1f2937');
     const inkSoft = tok('--dl-ink-soft', isDark ? '#b6bdc6' : '#4b5563');
     const penBlue = tok('--dl-pen-blue', isDark ? '#60a5fa' : '#2563eb');
-    const stickyYellow = tok('--dl-sticky-yellow', isDark ? '#3d3920' : '#fef9c3');
-    const stickyMint = tok('--dl-sticky-mint', isDark ? '#1f3a2c' : '#dcfce7');
+    const stickyYellow = tok('--dl-sticky-yellow', isDark ? '#252b31' : '#fef9c3');
+    const stickyMint = tok('--dl-sticky-mint', isDark ? '#252b31' : '#dcfce7');
     const handFont = tok('--dl-font-hand', "'LXGW WenKai Screen', 'Kaiti SC', sans-serif");
     const rawLook = tok('--dl-mermaid-look', 'handDrawn');
     const look = rawLook === 'classic' ? 'classic' : 'handDrawn';
+    const arrowStroke = isDark ? '#cbd5e1' : ink;
 
     try {
       const { default: mermaid } = await import('mermaid');
@@ -664,7 +687,7 @@ class DocloopMermaidElement extends HTMLElement {
         themeVariables: {
           fontFamily: handFont,
           background: paper,
-          primaryColor: isDark ? '#2a3138' : '#ffffff',
+          primaryColor: isDark ? '#262c32' : '#ffffff',
           primaryTextColor: ink,
           primaryBorderColor: penBlue,
           secondaryColor: stickyYellow,
@@ -672,9 +695,9 @@ class DocloopMermaidElement extends HTMLElement {
           secondaryBorderColor: inkSoft,
           tertiaryColor: stickyMint,
           tertiaryTextColor: ink,
-          lineColor: ink,
+          lineColor: arrowStroke,
           textColor: ink,
-          mainBkg: isDark ? '#2a3138' : '#ffffff',
+          mainBkg: isDark ? '#262c32' : '#ffffff',
           nodeBorder: penBlue,
           clusterBkg: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(254, 249, 195, 0.35)',
           clusterBorder: inkSoft,
@@ -1066,6 +1089,10 @@ function attachReviewPanel(store: FeedbackStore): void {
         orphan.textContent = labels.orphanBadge;
         meta.appendChild(orphan);
       }
+
+      const idSpan = document.createElement('span');
+      idSpan.textContent = `${t.author} · ${t.id}`;
+      meta.appendChild(idSpan);
 
       card.appendChild(meta);
       if (t.quote) {
