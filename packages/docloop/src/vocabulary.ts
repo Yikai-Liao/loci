@@ -210,7 +210,7 @@ Agent 直接读写 \`.md\`，站点自动渲染交互组件，零同步漂移。
     ],
     textEquivalent: '交互式前端画布的文字等价描述；HTML 源码位于 public/embeds/，引入 /docloop/tokens.css 保持主题一致。',
     checkRule: '文字摘要必填（error）；src 必填且对应 public/ 下的文件必须存在（error）。',
-    exampleSource: `::embed[docloop 反馈折叠与静态回退交互画布]{src="/embeds/example/demo.html" height=360}`,
+    exampleSource: `::embed[docloop 反馈折叠与静态回退交互画布]{src="/embeds/guides/components/demo.html" height=360}`,
   },
   {
     name: 'files',
@@ -228,6 +228,63 @@ Agent 直接读写 \`.md\`，站点自动渲染交互组件，零同步漂移。
     exampleSource: `:::files
 - \`packages/docloop/src/vocabulary.ts\` — 指令词汇表唯一权威
 - \`packages/docloop/src/check.ts\` — 文档校验与 legacy 清理门禁
+:::`,
+  },
+  {
+    name: 'code',
+    kind: 'leaf',
+    syntax: '::code[可选标题]{src="path" region="name" lines="a-b" lang="ts"}',
+    summary: '从仓库真实源码动态提取代码片段（优先 #region），始终与源码保持同步，避免文档粘贴大段过时代码。',
+    label: {
+      role: 'title',
+      required: false,
+      description: '可选的代码片段说明标题',
+    },
+    attrs: [
+      {
+        name: 'src',
+        syntax: 'src="<repo-relative path>"',
+        required: true,
+        description: '必填：仓库根目录相对路径（禁止绝对路径或越界路径）',
+      },
+      {
+        name: 'region',
+        syntax: 'region="<name>"',
+        required: false,
+        description: '可选（推荐）：提取 `#region <name>` 与匹配 `#endregion` 之间的代码（不含标记行），与 lines 互斥',
+      },
+      {
+        name: 'lines',
+        syntax: 'lines="<a-b>"',
+        required: false,
+        description: '可选（不推荐，易碎）：1-based 闭区间行号范围，与 region 互斥且触发 brittle warning',
+      },
+      {
+        name: 'lang',
+        syntax: 'lang="..."',
+        required: false,
+        description: '可选：覆盖根据文件扩展名自动推断的语法高亮语言',
+      },
+    ],
+    textEquivalent: '引用仓库指定源码文件（及其 #region 或行范围）的代码块与源码链接。',
+    checkRule: 'src 必填且不能越出仓库；缺失文件/region/越界/region 与 lines 共存/超过 400 行触发 error（code/broken-ref）；使用 lines 触发 warning（code/line-ref-brittle）；引用 retires 文件触发 warning（code/refs-legacy）。',
+    exampleSource: `::code[反馈事件折叠核心逻辑]{src="packages/docloop/src/feedback.ts" region="foldFeedback"}`,
+  },
+  {
+    name: 'agent',
+    kind: 'container',
+    syntax: ':::agent[可选备注主题]',
+    summary: '仅面向 Agent 的实现上下文与后续操作备注：预览/开发态默认折叠显示，生产发布态自动从输出剔除，原始 Markdown 保留。',
+    label: {
+      role: 'title',
+      required: false,
+      description: '可选 Agent 备注主题',
+    },
+    attrs: [],
+    textEquivalent: '面向后续编程 Agent 的实施备忘，仅包含工程提示，不承载面向人类的拍板问题或风险。',
+    checkRule: '内部禁止包含 ask / decision / options / tldr / risk（error: agent/hides-decision）或嵌套 :::agent（error: agent/nested）。',
+    exampleSource: `:::agent[后续实现校验提醒]
+修改 \`foldFeedback\` 时保持事件流幂等性；任何时候不要直接写回 \`.md\` 源文件。
 :::`,
   },
 ] as const;

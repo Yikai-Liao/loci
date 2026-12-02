@@ -309,6 +309,16 @@ h1#_top,
   border-bottom-style: dashed;
 }
 
+.docloop-code__caption,
+.docloop-agent__body {
+  border-top-style: dashed;
+}
+
+details.docloop-agent {
+  border-style: dashed;
+  border-radius: var(--dl-radius-box);
+}
+
 .docloop-panel-drawer__foot {
   border-top-style: dashed;
 }

@@ -142,13 +142,13 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 **原始 Markdown：**
 
 ```markdown
-::embed[docloop 反馈折叠与静态回退交互画布]{src="/embeds/example/demo.html" height=360}
+::embed[docloop 反馈折叠与静态回退交互画布]{src="/embeds/guides/components/demo.html" height=360}
 ```
 
 **渲染效果：**
 
 <div class="docloop-example-preview">
-<docloop-embed class="docloop-block docloop-embed" data-docloop="embed" data-src="/embeds/example/demo.html" data-height="360" data-summary="docloop 反馈折叠与静态回退交互画布"><div class="docloop-embed__bar"><span class="docloop-eyebrow">INTERACTIVE</span><span class="docloop-embed__summary">docloop 反馈折叠与静态回退交互画布</span><a class="docloop-embed__open" href="/embeds/example/demo.html" target="_blank" rel="noopener noreferrer" title="在新标签页打开">↗</a></div><iframe class="docloop-embed__frame" src="/embeds/example/demo.html" title="docloop 反馈折叠与静态回退交互画布" height="360" sandbox="allow-scripts" style="height:360px"></iframe></docloop-embed>
+<docloop-embed class="docloop-block docloop-embed" data-docloop="embed" data-src="/embeds/guides/components/demo.html" data-height="360" data-summary="docloop 反馈折叠与静态回退交互画布"><div class="docloop-embed__bar"><span class="docloop-eyebrow">INTERACTIVE</span><span class="docloop-embed__summary">docloop 反馈折叠与静态回退交互画布</span><a class="docloop-embed__open" href="/embeds/guides/components/demo.html" target="_blank" rel="noopener noreferrer" title="在新标签页打开">↗</a></div><iframe class="docloop-embed__frame" src="/embeds/guides/components/demo.html" title="docloop 反馈折叠与静态回退交互画布" height="360" sandbox="allow-scripts" style="height:360px"></iframe></docloop-embed>
 </div>
 
 ## `files`
@@ -168,6 +168,81 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 
 <div class="docloop-example-preview">
 <section class="docloop-block docloop-files" data-docloop="files"><header class="docloop-block__head docloop-files__head"><span class="docloop-eyebrow">FILES</span><span class="docloop-files__title">关联代码地图</span></header><div class="docloop-files__body"><ul class="docloop-files__list"><li class="docloop-files__item"><span class="docloop-files__path"><code class="docloop-files__path-code">packages/docloop/src/vocabulary.ts</code></span><span class="docloop-files__sep" aria-hidden="true"> — </span><span class="docloop-files__role">指令词汇表唯一权威</span></li><li class="docloop-files__item"><span class="docloop-files__path"><code class="docloop-files__path-code">packages/docloop/src/check.ts</code></span><span class="docloop-files__sep" aria-hidden="true"> — </span><span class="docloop-files__role">文档校验与 legacy 清理门禁</span></li></ul></div></section>
+</div>
+
+## `code`
+
+从仓库真实源码动态提取代码片段（优先 #region），始终与源码保持同步，避免文档粘贴大段过时代码。（类型：`leaf`，校验：src 必填且不能越出仓库；缺失文件/region/越界/region 与 lines 共存/超过 400 行触发 error（code/broken-ref）；使用 lines 触发 warning（code/line-ref-brittle）；引用 retires 文件触发 warning（code/refs-legacy）。）
+
+**原始 Markdown：**
+
+```markdown
+::code[反馈事件折叠核心逻辑]{src="packages/docloop/src/feedback.ts" region="foldFeedback"}
+```
+
+**渲染效果：**
+
+<div class="docloop-example-preview">
+<figure class="docloop-block docloop-code" data-docloop="code"><pre><code class="language-ts">export function foldFeedback(
+  doc: string,
+  events: FeedbackEvent[],
+  validAnchors?: ReadonlySet&#x3C;string>,
+): FoldedFeedback {
+  const threadMap = new Map&#x3C;string, FeedbackThread>();
+  const threads: FeedbackThread[] = [];
+  for (const ev of events) {
+    if (ev.kind === 'comment' || ev.kind === 'answer') {
+      const thread: FeedbackThread = {
+        id: ev.id,
+        ts: ev.ts,
+        doc: ev.doc,
+        anchor: ev.anchor,
+        kind: ev.kind,
+        choice: ev.choice,
+        text: ev.text,
+        quote: ev.quote,
+        author: ev.author,
+        status: 'open',
+        orphaned: validAnchors ? !validAnchors.has(ev.anchor) : false,
+      };
+      threadMap.set(thread.id, thread);
+      threads.push(thread);
+    } else if (ev.kind === 'resolve') {
+      if (ev.ref &#x26;&#x26; threadMap.has(ev.ref)) {
+        const target = threadMap.get(ev.ref)!;
+        target.status = 'resolved';
+        target.resolution = {
+          id: ev.id,
+          ts: ev.ts,
+          text: ev.text,
+          author: ev.author,
+        };
+      }
+    }
+  }
+  const pending = threads.filter((t) => t.status === 'open');
+  const resolved = threads.filter((t) => t.status === 'resolved');
+  return { doc, events, threads, pending, resolved };
+}
+</code></pre><figcaption class="docloop-code__caption"><span class="docloop-eyebrow docloop-code__eyebrow">CODE</span><span class="docloop-code__label">反馈事件折叠核心逻辑</span><span class="docloop-code__source"><code>packages/docloop/src/feedback.ts#L175-L217</code></span></figcaption></figure>
+</div>
+
+## `agent`
+
+仅面向 Agent 的实现上下文与后续操作备注：预览/开发态默认折叠显示，生产发布态自动从输出剔除，原始 Markdown 保留。（类型：`container`，校验：内部禁止包含 ask / decision / options / tldr / risk（error: agent/hides-decision）或嵌套 :::agent（error: agent/nested）。）
+
+**原始 Markdown：**
+
+```markdown
+:::agent[后续实现校验提醒]
+修改 `foldFeedback` 时保持事件流幂等性；任何时候不要直接写回 `.md` 源文件。
+:::
+```
+
+**渲染效果：**
+
+<div class="docloop-example-preview">
+<details class="docloop-block docloop-agent" data-docloop="agent"><summary class="docloop-agent__summary"><span class="docloop-eyebrow docloop-agent__eyebrow">AGENT</span><span class="docloop-agent__title">给 Agent 的备注 · 后续实现校验提醒</span></summary><div class="docloop-agent__body"><p>修改 <code>foldFeedback</code> 时保持事件流幂等性；任何时候不要直接写回 <code>.md</code> 源文件。</p></div></details>
 </div>
 
 ## `mermaid`

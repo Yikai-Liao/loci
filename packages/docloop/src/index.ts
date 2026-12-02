@@ -34,6 +34,9 @@ export type {
 export { remarkDocloop, satteriDocloopPlugin, buildDirectiveElement, buildMermaidElement } from './remark.js';
 export type { DocloopRemarkOptions, DocloopRepoConfig } from './remark.js';
 
+export { resolveCodeSnippetSync, inferCodeLang, MAX_CODE_REF_LINES } from './code-ref.js';
+export type { CodeRefResolution, CodeRefSuccess, CodeRefFailure } from './code-ref.js';
+
 export { parseDoc } from './doc-model.js';
 export type {
   ParsedDoc,
@@ -43,7 +46,11 @@ export type {
   DocDecision,
   DocEmbed,
   DocFileRef,
+  DocCodeRef,
+  DocAgentBlock,
+  DocInlineVisualHtml,
   DocBlock,
+  DocUnknownDirective,
 } from './doc-model.js';
 
 export {

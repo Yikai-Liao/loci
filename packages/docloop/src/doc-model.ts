@@ -55,6 +55,28 @@ export interface DocFileRef {
   line: number;
 }
 
+export interface DocCodeRef {
+  caption: string;
+  src?: string;
+  region?: string;
+  lines?: string;
+  lang?: string;
+  line: number;
+}
+
+export interface DocAgentBlock {
+  label: string;
+  line: number;
+  nestedAgentLines: number[];
+  hiddenDecisionDirectives: Array<{ kind: string; line: number }>;
+}
+
+export interface DocInlineVisualHtml {
+  line: number;
+  reason: 'forbidden-tag' | 'large-html';
+  detail: string;
+}
+
 export interface DocBlock {
   kind: string;
   nodeType: 'containerDirective' | 'leafDirective';
@@ -84,6 +106,9 @@ export interface ParsedDoc {
   decisions: DocDecision[];
   embeds: DocEmbed[];
   files: DocFileRef[];
+  codeRefs: DocCodeRef[];
+  agentBlocks: DocAgentBlock[];
+  inlineVisualHtml: DocInlineVisualHtml[];
   anchors: Set<string>;
   startsWithTldr: boolean;
   hasMermaid: boolean;
@@ -206,6 +231,73 @@ export const docMarkdownProcessor = unified()
   .use(remarkGfm)
   .use(remarkDirective);
 
+const FORBIDDEN_VISUAL_TAGS = new Set(['svg', 'script', 'style', 'canvas']);
+const ALLOWED_HTML_TAGS = new Set([
+  'mark',
+  'details',
+  'summary',
+  'br',
+  'kbd',
+  'sub',
+  'sup',
+  'abbr',
+]);
+const AGENT_FORBIDDEN_INNER = new Set(['ask', 'decision', 'options', 'option', 'tldr', 'risk']);
+
+function inspectInlineVisualHtml(
+  rawHtml: string,
+  line: number,
+): DocInlineVisualHtml | undefined {
+  const withoutComments = rawHtml.replace(/<!--[\s\S]*?-->/g, '').trim();
+  if (!withoutComments) return undefined;
+
+  const openTags: string[] = [];
+  const openTagRe = /<\s*([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/g;
+  let m: RegExpExecArray | null;
+  while ((m = openTagRe.exec(withoutComments)) !== null) {
+    openTags.push(m[1].toLowerCase());
+  }
+
+  for (const tag of openTags) {
+    if (FORBIDDEN_VISUAL_TAGS.has(tag)) {
+      return {
+        line,
+        reason: 'forbidden-tag',
+        detail: `内联 HTML 包含 <${tag}> 标签`,
+      };
+    }
+  }
+
+  const allTags: string[] = [];
+  const allTagRe = /<\/?([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/g;
+  while ((m = allTagRe.exec(withoutComments)) !== null) {
+    allTags.push(m[1].toLowerCase());
+  }
+
+  const lineCount = withoutComments.split(/\r?\n/).length;
+  if (lineCount > 10) {
+    const hasDisallowedTag =
+      allTags.length === 0 || allTags.some((t) => !ALLOWED_HTML_TAGS.has(t));
+    if (hasDisallowedTag) {
+      return {
+        line,
+        reason: 'large-html',
+        detail: `原始 HTML 块共 ${lineCount} 行（超过 10 行）`,
+      };
+    }
+  }
+  return undefined;
+}
+
+function getGeneratedReferenceOffsetRange(raw: string): { start: number; end: number } | null {
+  const startMarker = '<!-- DOCLOOP:REFERENCE:START -->';
+  const endMarker = '<!-- DOCLOOP:REFERENCE:END -->';
+  const s = raw.indexOf(startMarker);
+  const e = raw.indexOf(endMarker);
+  if (s === -1 || e === -1 || e <= s) return null;
+  return { start: s, end: e + endMarker.length };
+}
+
 export function parseDoc(
   raw: string,
   opts: { id: string; path?: string; vocabulary?: DocloopVocabulary },
@@ -273,9 +365,13 @@ export function parseDoc(
   const decisions: DocDecision[] = [];
   const embeds: DocEmbed[] = [];
   const files: DocFileRef[] = [];
+  const codeRefs: DocCodeRef[] = [];
+  const agentBlocks: DocAgentBlock[] = [];
+  const inlineVisualHtml: DocInlineVisualHtml[] = [];
   const anchors = new Set<string>();
   const links: string[] = [];
   let hasMermaid = false;
+  const generatedRefRange = getGeneratedReferenceOffsetRange(raw);
 
   const firstBodyNode = tree.children.find((n) => n.type !== 'yaml');
   const startsWithTldr =
@@ -300,6 +396,23 @@ export function parseDoc(
       const code = node as Code;
       if (code.lang === 'mermaid') {
         hasMermaid = true;
+      }
+      return;
+    }
+
+    if (node.type === 'html') {
+      const startOff = node.position?.start?.offset;
+      const inGeneratedRef =
+        generatedRefRange !== null &&
+        startOff !== undefined &&
+        startOff >= generatedRefRange.start &&
+        startOff <= generatedRefRange.end;
+      if (!inGeneratedRef) {
+        const htmlText = typeof (node as { value?: unknown }).value === 'string'
+          ? (node as { value: string }).value
+          : '';
+        const found = inspectInlineVisualHtml(htmlText, node.position?.start?.line ?? 1);
+        if (found) inlineVisualHtml.push(found);
       }
       return;
     }
@@ -369,6 +482,35 @@ export function parseDoc(
       });
     } else if (node.name === 'files') {
       files.push(...parseFilesList(bodyChildren, line));
+    } else if (node.name === 'code') {
+      codeRefs.push({
+        caption: label,
+        src: typeof attrs.src === 'string' && attrs.src.trim() ? attrs.src.trim() : undefined,
+        region: typeof attrs.region === 'string' && attrs.region.trim() ? attrs.region.trim() : undefined,
+        lines: typeof attrs.lines === 'string' && attrs.lines.trim() ? attrs.lines.trim() : undefined,
+        lang: typeof attrs.lang === 'string' && attrs.lang.trim() ? attrs.lang.trim() : undefined,
+        line,
+      });
+    } else if (node.name === 'agent') {
+      const nestedAgentLines: number[] = [];
+      const hiddenDecisionDirectives: Array<{ kind: string; line: number }> = [];
+      for (const child of bodyChildren) {
+        visit(child, (innerNode) => {
+          if (!isDirectiveNode(innerNode) || innerNode.type === 'textDirective') return;
+          const innerLine = innerNode.position?.start?.line ?? line;
+          if (innerNode.name === 'agent') {
+            nestedAgentLines.push(innerLine);
+          } else if (AGENT_FORBIDDEN_INNER.has(innerNode.name)) {
+            hiddenDecisionDirectives.push({ kind: innerNode.name, line: innerLine });
+          }
+        });
+      }
+      agentBlocks.push({
+        label,
+        line,
+        nestedAgentLines,
+        hiddenDecisionDirectives,
+      });
     }
   });
 
@@ -387,6 +529,9 @@ export function parseDoc(
     decisions,
     embeds,
     files,
+    codeRefs,
+    agentBlocks,
+    inlineVisualHtml,
     anchors,
     startsWithTldr,
     hasMermaid,

@@ -256,6 +256,18 @@ export async function promoteDoc(
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
 
+      const warnings: string[] = [];
+      const embedSources = source.doc.embeds.map((e) => e.src).filter((s): s is string => Boolean(s));
+      const sameEmbedDir = path.join(project.publicDir, 'embeds', fromId);
+      const hasEmbedFiles = fsSync.existsSync(sameEmbedDir);
+      if (embedSources.length > 0 || hasEmbedFiles) {
+        const listStr =
+          embedSources.length > 0 ? embedSources.join(', ') : `public/embeds/${fromId}/`;
+        warnings.push(
+          `该文档关联了交互画布（embeds: ${listStr}）。若仅为草稿推演用的一次性演示，升格为 stable 后建议确认保留或手动删除并移除对应 ::embed 引用。`,
+        );
+      }
+
       return {
         fromId,
         toId: fromId,
@@ -264,7 +276,7 @@ export async function promoteDoc(
         movedEmbedDir: false,
         rewrittenDocs: [],
         deletedFeedbackLog,
-        warnings: [],
+        warnings,
       };
     }
 
@@ -426,6 +438,18 @@ export async function promoteDoc(
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
 
+      const warnings: string[] = [];
+      const embedSources = source.doc.embeds
+        .map((e) => e.src?.replace(`/embeds/${fromId}/`, `/embeds/${toId}/`))
+        .filter((s): s is string => Boolean(s));
+      if (embedSources.length > 0 || movedEmbedDir) {
+        const listStr =
+          embedSources.length > 0 ? embedSources.join(', ') : `public/embeds/${toId}/`;
+        warnings.push(
+          `该文档关联了交互画布（embeds: ${listStr}）。若仅为草稿推演用的一次性演示，归档为 stable 后建议确认保留或手动删除并移除对应 ::embed 引用。`,
+        );
+      }
+
       return {
         fromId,
         toId,
@@ -434,7 +458,7 @@ export async function promoteDoc(
         movedEmbedDir,
         rewrittenDocs,
         deletedFeedbackLog,
-        warnings: [],
+        warnings,
       };
     } catch (err) {
       // Best-effort rollback in reverse order

@@ -6,6 +6,8 @@ import {
   isProjectComponentSpec,
   type DocloopVocabulary,
 } from './vocabulary.js';
+import { resolveCodeSnippetSync } from './code-ref.js';
+import { findRepoRoot } from './project.js';
 
 export interface DocloopRepoConfig {
   url: string;
@@ -14,6 +16,8 @@ export interface DocloopRepoConfig {
 
 export interface DocloopRemarkOptions {
   repo?: DocloopRepoConfig;
+  repoRoot?: string;
+  buildMode?: 'preview' | 'production';
   locale?: string;
   base?: string;
   resolveLocale?: (filePath: string) => string;
@@ -494,6 +498,90 @@ export function buildDirectiveElement(
       ]);
     }
 
+    case 'code': {
+      const effectiveRepoRoot = options.repoRoot ?? findRepoRoot(process.cwd());
+      const resolved = resolveCodeSnippetSync(effectiveRepoRoot, {
+        src: typeof attrs.src === 'string' ? attrs.src : undefined,
+        region: typeof attrs.region === 'string' ? attrs.region : undefined,
+        lines: typeof attrs.lines === 'string' ? attrs.lines : undefined,
+        lang: typeof attrs.lang === 'string' ? attrs.lang : undefined,
+      });
+
+      if (!resolved.ok) {
+        return el(
+          'figure',
+          { className: 'docloop-block docloop-code docloop-code--error', 'data-docloop': 'code' },
+          [
+            ...(labelChildren.length > 0
+              ? [el('figcaption', { className: 'docloop-code__caption' }, labelChildren)]
+              : []),
+            el('p', { className: 'docloop-code__error' }, [textNode(resolved.message)]),
+          ],
+        );
+      }
+
+      const lineFrag =
+        resolved.startLine === resolved.endLine
+          ? `L${resolved.startLine}`
+          : `L${resolved.startLine}-L${resolved.endLine}`;
+      const displayLoc = `${resolved.relPath}#${lineFrag}`;
+
+      let sourceLinkNode: Content | CustomMdastNode;
+      if (options.repo?.url) {
+        const repoUrl = options.repo.url.replace(/\/+$/, '');
+        const branch = options.repo.branch ?? 'main';
+        const href = `${repoUrl}/blob/${branch}/${resolved.relPath}#${lineFrag}`;
+        sourceLinkNode = {
+          type: 'link',
+          url: href,
+          children: [{ type: 'inlineCode', value: displayLoc }],
+        } as Link;
+      } else {
+        sourceLinkNode = { type: 'inlineCode', value: displayLoc } as InlineCode;
+      }
+
+      const captionChildren: Array<Content | CustomMdastNode> = [
+        el('span', { className: 'docloop-eyebrow docloop-code__eyebrow' }, [textNode('CODE')]),
+      ];
+      if (labelChildren.length > 0) {
+        captionChildren.push(el('span', { className: 'docloop-code__label' }, labelChildren));
+      }
+      captionChildren.push(el('span', { className: 'docloop-code__source' }, [sourceLinkNode]));
+
+      const codeMdastNode = {
+        type: 'code',
+        lang: resolved.lang,
+        meta: null,
+        value: resolved.value,
+      } as unknown as Content;
+
+      return el('figure', { className: 'docloop-block docloop-code', 'data-docloop': 'code' }, [
+        codeMdastNode,
+        el('figcaption', { className: 'docloop-code__caption' }, captionChildren),
+      ]);
+    }
+
+    case 'agent': {
+      if (options.buildMode === 'production') {
+        return {
+          type: 'html',
+          value: '',
+        } as unknown as CustomMdastNode;
+      }
+      const prefixLabel = isEn ? 'Notes for Agent' : '给 Agent 的备注';
+      const summaryChildren: Array<Content | CustomMdastNode> = [
+        el('span', { className: 'docloop-eyebrow docloop-agent__eyebrow' }, [textNode('AGENT')]),
+        el('span', { className: 'docloop-agent__title' }, [
+          textNode(labelChildren.length > 0 ? `${prefixLabel} · ` : prefixLabel),
+          ...labelChildren,
+        ]),
+      ];
+      return el('details', { className: 'docloop-block docloop-agent', 'data-docloop': 'agent' }, [
+        el('summary', { className: 'docloop-agent__summary' }, summaryChildren),
+        el('div', { className: 'docloop-agent__body' }, bodyChildren),
+      ]);
+    }
+
     default: {
       if (!isProjectComponentSpec(spec)) return undefined;
       const hProps: Record<string, unknown> = {
@@ -557,7 +645,8 @@ function transformChildren(
   children: Content[],
   options: DocloopRemarkOptions,
 ): Content[] {
-  return children.map((child) => {
+  const out: Content[] = [];
+  for (const child of children) {
     if ('children' in child && Array.isArray(child.children)) {
       (child as { children: Content[] }).children = transformChildren(
         child.children as Content[],
@@ -565,14 +654,22 @@ function transformChildren(
       );
     }
     if (child.type === 'code' && (child as Code).lang === 'mermaid') {
-      return buildMermaidElement((child as Code).value) as unknown as Content;
+      out.push(buildMermaidElement((child as Code).value) as unknown as Content);
+      continue;
     }
     if (isDirectiveLike(child) && child.type !== 'textDirective') {
+      if (child.name === 'agent' && options.buildMode === 'production') {
+        continue;
+      }
       const built = buildDirectiveElement(child, options);
-      if (built) return built as unknown as Content;
+      if (built) {
+        out.push(built as unknown as Content);
+        continue;
+      }
     }
-    return child;
-  });
+    out.push(child);
+  }
+  return out;
 }
 
 /**

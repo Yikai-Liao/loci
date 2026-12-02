@@ -35,6 +35,8 @@ describe('vocabulary', () => {
       'risk',
       'embed',
       'files',
+      'code',
+      'agent',
     ]);
     expect(DIRECTIVE_BY_NAME.get('embed')?.kind).toBe('leaf');
     expect(DIRECTIVE_BY_NAME.get('ask')?.label.required).toBe(true);

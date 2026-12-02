@@ -577,6 +577,108 @@ docloop-embed.docloop-embed {
 .docloop-x__body > :first-child { margin-top: 0; }
 .docloop-x__body > :last-child { margin-bottom: 0; }
 
+/* 7c. ::code live source embed */
+figure.docloop-code {
+  margin: var(--dl-space-block) 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+figure.docloop-code > :first-child {
+  margin-top: 0;
+}
+
+.docloop-code__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+  margin-top: 0.45rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--dl-border);
+  font-size: 0.84rem;
+  color: var(--dl-ink-soft);
+}
+
+.docloop-code__eyebrow {
+  color: var(--dl-accent);
+}
+
+.docloop-code__label {
+  font-weight: 700;
+  color: var(--dl-ink);
+}
+
+.docloop-code__source {
+  margin-left: auto;
+  font-family: var(--dl-font-mono);
+  font-size: 0.78rem;
+}
+
+.docloop-code--error {
+  padding: 0.75rem 0.95rem;
+  border: 1.5px solid var(--dl-danger);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-danger-soft);
+}
+
+.docloop-code__error {
+  margin: 0.25rem 0 0;
+  color: var(--dl-danger);
+  font-size: 0.88rem;
+}
+
+/* 7d. :::agent collapsed note */
+details.docloop-agent {
+  margin: var(--dl-space-block) 0;
+  padding: 0.7rem 0.95rem;
+  border: 1px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-surface);
+}
+
+details.docloop-agent > summary.docloop-agent__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--dl-ink-soft);
+  list-style: none;
+}
+
+details.docloop-agent > summary.docloop-agent__summary::before {
+  content: '▸';
+  font-size: 0.8rem;
+  color: var(--dl-ink-soft);
+}
+
+details.docloop-agent[open] > summary.docloop-agent__summary::before {
+  content: '▾';
+}
+
+.docloop-agent__eyebrow {
+  color: var(--dl-ink-soft);
+}
+
+.docloop-agent__title {
+  color: var(--dl-ink);
+}
+
+.docloop-agent__body {
+  margin-top: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--dl-border);
+  font-size: 0.9rem;
+  color: var(--dl-ink-soft);
+}
+
+.docloop-agent__body > :first-child { margin-top: 0; }
+.docloop-agent__body > :last-child { margin-bottom: 0; }
+
 /* 8. Mermaid */
 docloop-mermaid.docloop-mermaid {
   display: block;

@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -6,6 +8,12 @@ import remarkRehype from 'remark-rehype';
 import rehypeStringify from 'rehype-stringify';
 import { remarkDocloop, type DocloopRemarkOptions } from './remark.js';
 import { DIRECTIVE_VOCABULARY, MERMAID_SPEC } from './vocabulary.js';
+import { findRepoRoot } from './project.js';
+
+function defaultRepoRoot(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  return findRepoRoot(here);
+}
 
 function fencedMarkdownBlock(source: string): string {
   const fence = source.includes('```') ? '````' : '```';
@@ -20,11 +28,15 @@ export function renderReferenceExampleHtml(
   markdownSource: string,
   options: DocloopRemarkOptions = {},
 ): string {
+  const effectiveOptions: DocloopRemarkOptions = {
+    repoRoot: defaultRepoRoot(),
+    ...options,
+  };
   const file = unified()
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkDirective)
-    .use(remarkDocloop, options)
+    .use(remarkDocloop, effectiveOptions)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeStringify, { allowDangerousHtml: true })
     .processSync(markdownSource);

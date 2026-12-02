@@ -38,14 +38,16 @@ description: >-
 - **主动暴露代价与不确定性**：用 `:::risk` 写清失败模式、迁移成本与回滚代价，严禁只写收益隐藏坑点。
 - **不迎合——带证据直说**：当用户提出的方案存在约束冲突、性能隐患或耦合代价时，直接用数据和代码位置指出，给出更好的替代项；不要顺从地把矛盾需求硬缝进去。
 - **每个 `:::ask` 控制在 ≤3 个选项**：并把推荐项放在第一条且以 `(推荐)` 开头，简明写清为什么推荐以及不选其他项的原因（超过 4 个选项会触发 `docloop check` 警告）。
-- **结构用图不用长文**：数据流、状态机和交互原型优先用 `mermaid` 流程图（站点已默认启用 `handDrawn` 手绘模式并自动同步白板配色）或 `::embed` 交互画布表达，文字只解释“为什么选这样”。绘制 `flowchart` 时，可用 `class NodeId key` 为关键步骤节点加上主题内置 `key` 类（`sketch` 主题会自动渲染为荧光笔底色 + 红笔描边），并在图下附一行简短红字说明（`<p class="docloop-diagram-note">↑ ...</p>`）。
+- **结构用图不用长文**：数据流、状态机和交互原型优先用 `mermaid` 流程图（站点已默认启用 `handDrawn` 手绘模式并自动同步白板配色）或 `::embed` 交互画布表达，文字只解释“为什么选这样”。绘制 `flowchart` 时，可用 `class NodeId key` 为关键步骤节点加上主题内置 `key` 类（`sketch` 主题会自动渲染为荧光笔底色 + 红笔描边），并在图下附一行简短说明（`<p class="docloop-diagram-note">↑ ...</p>` 仅限 1 行）。
 - **荧光笔只划最关键 1–2 句**：在 `:::tldr` 或核心判断中用 `<mark>...</mark>` 标出审阅者最不能错过的 1–2 句结论或风险，切忌整段泛滥高亮。
-- **自绘 SVG 用红笔圈注重点**：若在文档或画布中绘制自定义 SVG 图示，用红笔（`#DC2626` / `var(--dl-pen-red)`）圈出或箭头标明最关键的一步与核心约束。
+- **不在 Markdown 中内联图形或前端代码**：禁止直接在 `.md` 里手写 `<svg>`、`<style>`、`<script>`、`<canvas>` 或超过 10 行的原始 HTML（会触发 `md/inline-visual-code` warning）；复杂图示与交互原型放进 `public/embeds/<doc-id>/` 并用 `::embed[文字摘要]` 嵌入。
+- **源码用 `::code` 活引用**：在方案或架构文档需要展示关键代码时，用 `::code[说明]{src="..." region="name"}` 从仓库源码实时抽取 `#region`（优先于脆性 `lines`），并在 `:::files` 列出全景模块地图，禁止在正文静态复制大段代码。
+- **Agent 备忘用 `:::agent` 隔离**：需要交代给后续 Agent 的实现细节或约束，放入 `:::agent[主题]`（预览态默认折叠，生产态自动移除）；严禁把需要人类拍板的 `ask`、`decision`、`options`、`tldr` 或 `risk` 藏进 `:::agent`。
 - **一页一个决策主题**：如果出现第二个独立命题，另起一篇草稿，避免 3000 字巨型文档。
-- **首屏自洽、草稿通常 < 1500 字**：假设读者只愿意花 2 分钟审阅；代码细节放到 `:::files` 指向具体文件，不把大段源码贴进方案。
+- **首屏自洽**：假设读者只愿意花很短时间先判断方向；先把结论和待决点讲透，细节通过折叠、引用与画布展开。
 - **不写过程日记**：禁止出现“首先我读取了 X 文件，然后我尝试了 Y 方法，最后我修改了 Z”的流水账。
 
-## 交互画布（`::embed`）规则
+## 交互画布（`::embed`）与演示生命周期规则
 
 当静态文字或 Mermaid 难以说清复杂界面原型、状态流转或交互细节时，可在站点 `public/embeds/<doc-id>/` 下生成独立 HTML 页面并用 `::embed` 嵌入：
 
@@ -65,6 +67,7 @@ description: >-
   sendHeight();
   ```
 - **控制高度与自包含**：不要加载外部 CDN 依赖；按内容设置合理 `height` 避免大块空白。
+- **Promote 时的演示清理生命周期**：草稿升格为 `stable` 时，`docloop promote` 会自动列出关联的 `embeds` 文件；对于仅为对齐阶段推演用的一次性交互原型，确认无长期文档价值后应随手清理其 HTML 文件及 `::embed` 引用。若删除或迁移了文档却遗留了 `public/embeds/<id>/`，`docloop check` 会发出 `embed/orphan-dir` 警告。
 
 ## 主题与自定义换肤
 
@@ -81,14 +84,13 @@ description: >-
 
 撰写文档前，先运行 `npx docloop components` 查看当前项目已定义的完整指令词表（核心指令 + 项目自定义组件）。按表达成本由低到高选择载体：
 
-1. **Markdown / Mermaid（默认首选）**：列表、表格与 `mermaid` 流程图能说清的内容，不升级重型组件。
-2. **少量内联 HTML / SVG 标注**：局部高亮（`<mark>`）、折叠细节（`<details>`）或简单红笔示意。
-3. **一次性交互画布（`::embed`）**：只出现一次的原型、状态机或复杂可视化，写入 `public/embeds/<doc-id>/` 并用 `::embed[文字摘要]{src="/embeds/<doc-id>/x.html"}` 嵌入。
-4. **项目级自定义组件（`docloop/components/<name>/`）**：当某类表达模式在项目里**第二次被复用**，或用户明确要求抽成可复用组件时，执行 `npx docloop component new <name>`（或 `--kind leaf`）生成组件骨架：
+1. **Markdown / Mermaid / `::code`（默认首选）**：列表、表格、`mermaid` 流程图能说清的内容不升级重型组件；需要展示实现逻辑时直接用 `::code[说明]{src="..." region="..."}` 活引用仓库 `#region`，面向后续 Agent 的细节放到 `:::agent`。
+2. **一次性交互画布（`::embed`）**：当静态文字与 Mermaid 难以说清复杂交互原型、动态状态或自定义可视化（包括 SVG / Canvas / CSS 动画）时，写入 `public/embeds/<doc-id>/` 并用 `::embed[文字摘要]{src="/embeds/<doc-id>/x.html"}` 嵌入；**不要把 `<svg>`/`<style>`/`<script>`/`<canvas>` 直接写进 `.md`**。
+3. **项目级自定义组件（`docloop/components/<name>/`）**：当某类表达模式在项目里**第二次被复用**，或用户明确要求抽成可复用组件时，执行 `npx docloop component new <name>`（或 `--kind leaf`）生成组件骨架：
    - 必须定义 `component.json`（含 `name`、`kind`、`label`、`attrs`、`description`、`textEquivalent`、`example`）与 `element.js`（无框架 Web Component，在服务端渲染的标题/子内容 HTML 上渐进增强，禁用 JS 时纯文本仍完整可读），可选 `style.css`（使用 `--dl-*` 变量保持明暗主题一致）；
    - 站点仅在页面实际出现 `<docloop-x-<name>>` 时懒加载对应的 `element.js`，未使用的页面零加载开销；
    - 命名不得与核心指令或 Starlight 内置 aside（`note`/`tip`/`caution`/`danger`）冲突。
-5. **提议沉淀回核心词表**：若某个项目组件在多个仓库被证明是通用刚需，可在复盘文档中提议将其升格为 `docloop` 核心指令。
+4. **提议沉淀回核心词表**：若某个项目组件在多个仓库被证明是通用刚需，可在复盘文档中提议将其升格为 `docloop` 核心指令。
 
 > **安全边界（Trust Model）**：`docloop/components/*` 作为项目仓库受审代码随站点主文档脚本执行，可自由读取宿主 `--dl-*` 样式上下文；`::embed` 则以 `sandbox="allow-scripts"` 在独立 iframe 中隔离运行（不可访问宿主 DOM/Storage），适合承载快速试错的一次性交互原型。
 
@@ -210,7 +212,7 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 - **校验规则**：文字摘要必填（error）；src 必填且对应 public/ 下的文件必须存在（error）。
 
 ```markdown
-::embed[docloop 反馈折叠与静态回退交互画布]{src="/embeds/example/demo.html" height=360}
+::embed[docloop 反馈折叠与静态回退交互画布]{src="/embeds/guides/components/demo.html" height=360}
 ```
 
 ### `files`（container）
@@ -225,6 +227,37 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 :::files
 - `packages/docloop/src/vocabulary.ts` — 指令词汇表唯一权威
 - `packages/docloop/src/check.ts` — 文档校验与 legacy 清理门禁
+:::
+```
+
+### `code`（leaf）
+
+- **语法**：`::code[可选标题]{src="path" region="name" lines="a-b" lang="ts"}`
+- **用途**：从仓库真实源码动态提取代码片段（优先 #region），始终与源码保持同步，避免文档粘贴大段过时代码。
+- **标签**：可选（可选的代码片段说明标题）
+- **属性**：
+  - `src="<repo-relative path>"`（必填）：必填：仓库根目录相对路径（禁止绝对路径或越界路径）
+  - `region="<name>"`（可选）：可选（推荐）：提取 `#region <name>` 与匹配 `#endregion` 之间的代码（不含标记行），与 lines 互斥
+  - `lines="<a-b>"`（可选）：可选（不推荐，易碎）：1-based 闭区间行号范围，与 region 互斥且触发 brittle warning
+  - `lang="..."`（可选）：可选：覆盖根据文件扩展名自动推断的语法高亮语言
+- **文本等价**：引用仓库指定源码文件（及其 #region 或行范围）的代码块与源码链接。
+- **校验规则**：src 必填且不能越出仓库；缺失文件/region/越界/region 与 lines 共存/超过 400 行触发 error（code/broken-ref）；使用 lines 触发 warning（code/line-ref-brittle）；引用 retires 文件触发 warning（code/refs-legacy）。
+
+```markdown
+::code[反馈事件折叠核心逻辑]{src="packages/docloop/src/feedback.ts" region="foldFeedback"}
+```
+
+### `agent`（container）
+
+- **语法**：`:::agent[可选备注主题]`
+- **用途**：仅面向 Agent 的实现上下文与后续操作备注：预览/开发态默认折叠显示，生产发布态自动从输出剔除，原始 Markdown 保留。
+- **标签**：可选（可选 Agent 备注主题）
+- **文本等价**：面向后续编程 Agent 的实施备忘，仅包含工程提示，不承载面向人类的拍板问题或风险。
+- **校验规则**：内部禁止包含 ask / decision / options / tldr / risk（error: agent/hides-decision）或嵌套 :::agent（error: agent/nested）。
+
+```markdown
+:::agent[后续实现校验提醒]
+修改 `foldFeedback` 时保持事件流幂等性；任何时候不要直接写回 `.md` 源文件。
 :::
 ```
 

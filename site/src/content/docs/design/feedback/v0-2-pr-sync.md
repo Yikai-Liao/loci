@@ -61,6 +61,13 @@ PR 评论通常挂在文件行号而非页面 heading slug，若直接按行号�
 
 ## 关联代码
 
+::code[当前反馈事件折叠核心（v0.2 需保持幂等）]{src="packages/docloop/src/feedback.ts" region="foldFeedback"}
+
+:::agent[v0.2 实现与测试备忘]
+- 新增 `sync-pr` 命令时优先使用 `appendFeedbackEvent` 并发文件锁写入 `.docloop/feedback/<doc-id>.jsonl`，勿直接用 `fs.writeFile` 覆盖日志。
+- 若 PR 评论含 GitHub URL，可在事件 `ref` 字段保留外部标识便于去重。
+:::
+
 :::files
 - `packages/docloop/src/feedback.ts` — 反馈 JSONL 事件结构与状态折叠
 - `packages/docloop/src/cli.ts` — 命令行入口

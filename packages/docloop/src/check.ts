@@ -4,6 +4,7 @@ import { glob } from 'tinyglobby';
 import type { LoadedDoc, LoadedProject } from './project.js';
 import { CORE_VOCABULARY, STARLIGHT_ASIDE_NAMES } from './vocabulary.js';
 import { detectCustomThemeDir, validateThemeDirectory } from './theme-contract.js';
+import { resolveCodeSnippetSync } from './code-ref.js';
 
 export type CheckSeverity = 'error' | 'warning';
 
@@ -202,7 +203,8 @@ export async function checkProject(
           if (
             !(spec.name === 'ask' && attr.name === 'id') &&
             !(spec.name === 'decision' && attr.name === 'id') &&
-            !(spec.name === 'embed' && attr.name === 'src')
+            !(spec.name === 'embed' && attr.name === 'src') &&
+            !(spec.name === 'code' && attr.name === 'src')
           ) {
             issues.push({
               severity: 'error',
@@ -404,6 +406,77 @@ export async function checkProject(
       }
     }
 
+    // 9b. ::code resolution, brittle line refs, and retired source checks (ITEM E1)
+    for (const codeRef of doc.codeRefs) {
+      const res = resolveCodeSnippetSync(project.repoRoot, {
+        src: codeRef.src,
+        region: codeRef.region,
+        lines: codeRef.lines,
+        lang: codeRef.lang,
+        retires: doc.frontmatter.retires,
+      });
+      if (!res.ok) {
+        issues.push({
+          severity: 'error',
+          rule: res.rule,
+          doc: doc.id,
+          line: codeRef.line,
+          message: res.message,
+        });
+      }
+      if (res.usedLinesAttr) {
+        issues.push({
+          severity: 'warning',
+          rule: 'code/line-ref-brittle',
+          doc: doc.id,
+          line: codeRef.line,
+          message: `::code 使用了易碎的行范围 lines="${codeRef.lines}"；建议在源码中添加 #region 并改用 region="<name>"。`,
+        });
+      }
+      if (res.matchesRetires) {
+        issues.push({
+          severity: 'warning',
+          rule: 'code/refs-legacy',
+          doc: doc.id,
+          line: codeRef.line,
+          message: `::code 引用的文件 "${res.relPath ?? codeRef.src}" 命中了 frontmatter.retires 待淘汰列表，请确认是否应迁移或删除。`,
+        });
+      }
+    }
+
+    // 9c. :::agent rules (ITEM E2)
+    for (const agentBlock of doc.agentBlocks) {
+      for (const nestedLine of agentBlock.nestedAgentLines) {
+        issues.push({
+          severity: 'error',
+          rule: 'agent/nested',
+          doc: doc.id,
+          line: nestedLine,
+          message: ':::agent 块不能嵌套另一个 :::agent 块。',
+        });
+      }
+      for (const hidden of agentBlock.hiddenDecisionDirectives) {
+        issues.push({
+          severity: 'error',
+          rule: 'agent/hides-decision',
+          doc: doc.id,
+          line: hidden.line,
+          message: `需要人拍板或知情的内容不能放进只给 Agent 的块（发现 :::${hidden.kind}）。`,
+        });
+      }
+    }
+
+    // 9d. md/inline-visual-code check (ITEM E3)
+    for (const htmlWarn of doc.inlineVisualHtml) {
+      issues.push({
+        severity: 'warning',
+        rule: 'md/inline-visual-code',
+        doc: doc.id,
+        line: htmlWarn.line,
+        message: `${htmlWarn.detail}；Markdown 只保留文字摘要，交互视图或大段图形请抽至 public/embeds/<doc-id>/ 并用 ::embed 引用，或定义为项目组件。`,
+      });
+    }
+
     // 10. Frontmatter `retires` legacy check (D5)
     for (const pattern of doc.frontmatter.retires ?? []) {
       const { matches, error } = await matchRepoGlob(project.repoRoot, pattern);
@@ -528,6 +601,48 @@ export async function checkProject(
         message: `存在未关联文档的待处理反馈日志（.docloop/feedback/${orphan.docId}.jsonl，${orphan.feedback.pending.length} 条）。`,
       });
     }
+  }
+
+  // Orphaned public/embeds/<doc-id>/ directories (ITEM E3 addendum)
+  const embedsRoot = path.join(project.publicDir, 'embeds');
+  try {
+    const embedsStat = await fs.stat(embedsRoot);
+    if (embedsStat.isDirectory()) {
+      const embedFiles = await glob('**/*', {
+        cwd: embedsRoot,
+        onlyFiles: true,
+        dot: false,
+      });
+      const dirsWithFiles = new Set<string>();
+      for (const relFile of embedFiles) {
+        const dirRel = path.posix.dirname(relFile.replace(/\\/g, '/'));
+        if (dirRel && dirRel !== '.') {
+          dirsWithFiles.add(dirRel);
+        }
+      }
+      const isOwnedByDoc = (dirPath: string): boolean => {
+        let cur = dirPath;
+        while (cur && cur !== '.') {
+          if (project.docsById.has(cur)) return true;
+          const next = path.posix.dirname(cur);
+          if (next === cur) break;
+          cur = next;
+        }
+        return false;
+      };
+      for (const dirRel of [...dirsWithFiles].sort()) {
+        if (!isOwnedByDoc(dirRel)) {
+          issues.push({
+            severity: 'warning',
+            rule: 'embed/orphan-dir',
+            doc: dirRel,
+            message: `public/embeds/${dirRel}/ 对应的文档 "${dirRel}" 已不存在，请确认是否应清理过期交互画布。`,
+          });
+        }
+      }
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
 
   // Custom theme directory contract validation (warnings only)

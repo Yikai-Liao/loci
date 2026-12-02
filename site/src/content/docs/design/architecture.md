@@ -58,6 +58,8 @@ flowchart LR
 
 ## 模块代码地图
 
+::code[核心反馈事件折叠逻辑（事件溯源状态计算）]{src="packages/docloop/src/feedback.ts" region="foldFeedback"}
+
 :::files
 - `packages/docloop/src/vocabulary.ts` — 指令词汇表唯一权威与文档生成函数
 - `packages/docloop/src/schema.ts` — Zod v4 frontmatter schema 扩展

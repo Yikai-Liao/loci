@@ -14,9 +14,11 @@ import {
   DOC_EXTENSIONS,
   docHrefFromId,
   docIdFromFilePath,
+  findRepoRoot,
   loadProject,
   loadSingleDoc,
 } from './project.js';
+import { resolveSafeRepoFileSync } from './code-ref.js';
 import { parseDoc } from './doc-model.js';
 import { checkProject, collectAllDecisions, getLegacySummary } from './check.js';
 import {
@@ -334,6 +336,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
 
               const defaultLang = astroConfig.i18n?.defaultLocale || 'zh-CN';
               const siteRoot = fileURLToPath(astroConfig.root);
+              const repoRoot = findRepoRoot(siteRoot);
               cachedSiteRoot = siteRoot;
               cachedBaseUrl = astroConfig.base;
               decisionHrefDirty = true;
@@ -351,6 +354,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                     }
                     return {
                       repo: options.repo,
+                      repoRoot,
+                      buildMode: docloopMode,
                       locale,
                       base: astroConfig.base,
                       resolveDecisionHref,
@@ -366,6 +371,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                   remarkDocloop,
                   {
                     repo: options.repo,
+                    repoRoot,
+                    buildMode: docloopMode,
                     locale: defaultLang,
                     base: astroConfig.base,
                     resolveLocale: (fp: string) => {
@@ -387,6 +394,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                         remarkDocloop,
                         {
                           repo: options.repo,
+                          repoRoot,
+                          buildMode: docloopMode,
                           locale: defaultLang,
                           base: astroConfig.base,
                           resolveLocale: (fp: string) => {
@@ -489,10 +498,38 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                         if (!resolvedTheme.isBuiltin) {
                           watchTargets.push(resolvedTheme.dir);
                         }
+                        const watchedCodeFiles = new Set<string>();
+                        const syncWatchedCodeFiles = () => {
+                          void loadProject(siteRoot)
+                            .then((proj) => {
+                              for (const d of proj.docs) {
+                                for (const ref of d.doc.codeRefs) {
+                                  if (!ref.src) continue;
+                                  const safe = resolveSafeRepoFileSync(repoRoot, ref.src);
+                                  const target = safe.ok ? safe.absPath : path.resolve(repoRoot, ref.src);
+                                  if (!watchedCodeFiles.has(target)) {
+                                    watchedCodeFiles.add(target);
+                                    server.watcher.add(target);
+                                  }
+                                }
+                              }
+                            })
+                            .catch(() => {});
+                        };
+                        syncWatchedCodeFiles();
                         server.watcher.add(watchTargets);
                         const invalidate = (changedPath: string) => {
+                          const resolvedChanged = path.resolve(changedPath);
                           if (changedPath.startsWith(docsDir)) {
                             decisionHrefDirty = true;
+                            syncWatchedCodeFiles();
+                          }
+                          if (watchedCodeFiles.has(resolvedChanged)) {
+                            const mod = server.moduleGraph.getModuleById(
+                              RESOLVED_VIRTUAL_MODULE_ID,
+                            );
+                            if (mod) server.moduleGraph.invalidateModule(mod);
+                            server.ws.send({ type: 'full-reload' });
                           }
                           if (changedPath.startsWith(componentsDir)) {
                             vocabularyDirty = true;

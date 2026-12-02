@@ -171,6 +171,7 @@ export function parseFeedbackJsonl(raw: string): { events: FeedbackEvent[]; erro
   return { events, errors };
 }
 
+// #region foldFeedback
 export function foldFeedback(
   doc: string,
   events: FeedbackEvent[],
@@ -214,6 +215,7 @@ export function foldFeedback(
   const resolved = threads.filter((t) => t.status === 'resolved');
   return { doc, events, threads, pending, resolved };
 }
+// #endregion foldFeedback
 
 export async function withDocloopLock<T>(
   lockDir: string,
