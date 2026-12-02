@@ -152,34 +152,16 @@
     </section>
   </div>
 
+  <script src="/docloop/guest.js"></script>
   <script>
-    function sendHeight() {
-      var h = document.body.scrollHeight;
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'docloop:resize', height: h }, '*');
-      }
-    }
-    window.addEventListener('message', function (ev) {
-      if (ev.source !== window.parent || !ev.data || typeof ev.data !== 'object') return;
-      if (ev.data.type === 'docloop:theme' && (ev.data.theme === 'light' || ev.data.theme === 'dark')) {
-        document.documentElement.dataset.theme = ev.data.theme;
-        sendHeight();
-      }
-    });
-    window.addEventListener('load', function () {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'docloop:ready' }, '*');
-      }
-      sendHeight();
-    });
-    window.addEventListener('resize', sendHeight);
-
-    var renamed = false;
-    var prependedCount = 0;
+    (async function () {
+      var renamed = false;
+      var prependedCount = 0;
+      var resizeFn = function () {};
 
     function buildDocLines() {
-      var lines = [];
-      for (var i = 0; i < prependedCount; i++) {
+      const lines = [];
+      for (let i = 0; i < prependedCount; i++) {
         lines.push({ text: '> 插入的前置说明 #' + (i + 1) + '：先看核心结论。', inserted: true });
         lines.push({ text: '', inserted: true });
       }
@@ -197,52 +179,28 @@
       return lines;
     }
 
-    var COMMENTS = [
-      {
-        id: 'C1',
-        strategy: 'line',
-        targetLine: 1,
-        expectedText: '## 背景',
-        body: '补一句现有手工流程痛点',
-      },
-      {
-        id: 'C2',
-        strategy: 'line',
-        targetLine: 3,
-        expectedText: '## 同步链路',
-        body: '确认仅单向同步回本地',
-      },
-      {
-        id: 'C3',
-        strategy: 'anchor',
-        anchor: '同步链路',
-        body: '补一条幂等去重测试',
-      },
-      {
-        id: 'C4',
-        strategy: 'anchor',
-        anchor: '风险与代价',
-        body: '给出行号失效的兜底策略',
-      },
+    const COMMENTS = [
+      { id: 'C1', strategy: 'line', targetLine: 1, expectedText: '## 背景', body: '补一句现有手工流程痛点' },
+      { id: 'C2', strategy: 'line', targetLine: 3, expectedText: '## 同步链路', body: '确认仅单向同步回本地' },
+      { id: 'C3', strategy: 'anchor', anchor: '同步链路', body: '补一条幂等去重测试' },
+      { id: 'C4', strategy: 'anchor', anchor: '风险与代价', body: '给出行号失效的兜底策略' },
     ];
 
     function render() {
-      var lines = buildDocLines();
-      var docEl = document.getElementById('doc-lines');
+      const lines = buildDocLines();
+      const docEl = document.getElementById('doc-lines');
       docEl.textContent = '';
 
-      var headingLineBySlug = {};
-      lines.forEach(function (entry, idx) {
-        var lineNo = idx + 1;
-        if (entry.heading) {
-          headingLineBySlug[entry.heading] = lineNo;
-        }
-        var row = document.createElement('div');
+      const headingLineBySlug = {};
+      lines.forEach((entry, idx) => {
+        const lineNo = idx + 1;
+        if (entry.heading) headingLineBySlug[entry.heading] = lineNo;
+        const row = document.createElement('div');
         row.className = 'doc-line' + (entry.heading ? ' is-heading' : '') + (entry.inserted || entry.renamed ? ' is-inserted' : '');
-        var lnSpan = document.createElement('span');
+        const lnSpan = document.createElement('span');
         lnSpan.className = 'ln';
         lnSpan.textContent = 'L' + lineNo;
-        var txtSpan = document.createElement('span');
+        const txtSpan = document.createElement('span');
         txtSpan.className = 'txt';
         txtSpan.textContent = entry.text || ' ';
         row.appendChild(lnSpan);
@@ -250,17 +208,17 @@
         docEl.appendChild(row);
       });
 
-      var listEl = document.getElementById('comment-list');
+      const listEl = document.getElementById('comment-list');
       listEl.textContent = '';
-      var lineOk = 0;
-      var anchorOk = 0;
+      let lineOk = 0;
+      let anchorOk = 0;
 
-      COMMENTS.forEach(function (c) {
-        var attached = false;
-        var detail = '';
+      COMMENTS.forEach((c) => {
+        let attached = false;
+        let detail = '';
         if (c.strategy === 'line') {
-          var currentEntry = lines[c.targetLine - 1];
-          var currentText = currentEntry ? currentEntry.text : '(文件末尾)';
+          const currentEntry = lines[c.targetLine - 1];
+          const currentText = currentEntry ? currentEntry.text : '(文件末尾)';
           attached = currentText === c.expectedText;
           if (attached) {
             lineOk += 1;
@@ -269,7 +227,7 @@
             detail = '原 L' + c.targetLine + '（期望「' + c.expectedText + '」）现为「' + (currentText || '空行') + '」';
           }
         } else {
-          var matchedLine = headingLineBySlug[c.anchor];
+          const matchedLine = headingLineBySlug[c.anchor];
           attached = typeof matchedLine === 'number';
           if (attached) {
             anchorOk += 1;
@@ -279,24 +237,24 @@
           }
         }
 
-        var card = document.createElement('article');
+        const card = document.createElement('article');
         card.className = 'comment-card ' + (attached ? 'is-attached' : 'is-orphaned');
         card.dataset.commentId = c.id;
         card.dataset.strategy = c.strategy;
         card.dataset.state = attached ? 'attached' : 'orphaned';
 
-        var head = document.createElement('div');
+        const head = document.createElement('div');
         head.className = 'comment-head';
-        var anchorSpan = document.createElement('span');
+        const anchorSpan = document.createElement('span');
         anchorSpan.className = 'comment-anchor';
         anchorSpan.textContent = c.id + ' · ' + (c.strategy === 'line' ? '行号 L' + c.targetLine : '#' + c.anchor);
-        var badge = document.createElement('span');
+        const badge = document.createElement('span');
         badge.className = 'badge ' + (attached ? 'badge--ok' : 'badge--orphan');
         badge.textContent = attached ? '已挂载' : '孤立 (orphaned)';
         head.appendChild(anchorSpan);
         head.appendChild(badge);
 
-        var bodyP = document.createElement('p');
+        const bodyP = document.createElement('p');
         bodyP.className = 'comment-meta';
         bodyP.textContent = c.body + ' — ' + detail;
 
@@ -305,27 +263,35 @@
         listEl.appendChild(card);
       });
 
-      var summary = document.getElementById('summary');
-      summary.textContent =
+      document.getElementById('summary').textContent =
         '行号挂载：' + lineOk + '/2 有效 · 标题 #anchor：' + anchorOk + '/2 已挂载';
-      sendHeight();
+      resizeFn();
     }
 
-    document.getElementById('btn-rename').addEventListener('click', function () {
+    document.getElementById('btn-rename').addEventListener('click', () => {
       renamed = true;
       render();
     });
-    document.getElementById('btn-insert').addEventListener('click', function () {
+    document.getElementById('btn-insert').addEventListener('click', () => {
       prependedCount += 1;
       render();
     });
-    document.getElementById('btn-reset').addEventListener('click', function () {
+    document.getElementById('btn-reset').addEventListener('click', () => {
       renamed = false;
       prependedCount = 0;
       render();
     });
 
-    render();
+      render();
+
+      var guest = await window.DocloopGuest.connectGuest({ caps: ['theme', 'frame'] });
+      if (guest.hasCap('frame')) {
+        resizeFn = function () {
+          void guest.requestResize(document.body.scrollHeight);
+        };
+        resizeFn();
+      }
+    })();
   </script>
 </body>
 </html>

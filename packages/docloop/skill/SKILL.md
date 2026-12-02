@@ -58,20 +58,19 @@ description: >-
 当静态文字或 Mermaid 难以说清复杂界面原型、状态流转或交互细节时，可在站点 `public/embeds/<doc-id>/` 下生成独立 HTML 页面并用 `::embed` 嵌入：
 
 - **必须提供文字摘要**：`::embed[概括画布内容与结论的纯文本]{src="/embeds/<doc-id>/name.html" height=420}`；Agent 与无 JS 阅读器依赖这段文字理解画布，缺失摘要会被 `docloop check` 报错拦截。
-- **继承站点白板工具类与主题同步（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/tokens.css" />`，可直接给 `<body>` 加 `dl-paper`，并复用 `.dl-box`、`.dl-sticky`、`.dl-mark`、`.dl-btn`、`.dl-pen-blue` / `.dl-pen-red` / `.dl-pen-green` 工具类与 `var(--dl-paper)` / `var(--dl-ink)` token，自动跟随白板与暗色黑板切换。由于 `::embed` 以 `sandbox="allow-scripts"` 隔离运行（不开放 `allow-same-origin`），画布通过 `postMessage` 与主站同步明暗主题与高度：
-  ```js
-  function sendHeight() {
-    window.parent.postMessage({ type: 'docloop:resize', height: document.body.scrollHeight }, '*');
-  }
-  window.addEventListener('message', (ev) => {
-    if (ev.source === window.parent && ev.data?.type === 'docloop:theme') {
-      document.documentElement.dataset.theme = ev.data.theme;
-      sendHeight();
-    }
-  });
-  window.parent.postMessage({ type: 'docloop:ready' }, '*');
-  sendHeight();
+- **继承站点白板工具类与 `/docloop/guest.js` 沙盒通信（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/tokens.css" />`，可直接给 `<body>` 加 `dl-paper`，并复用 `.dl-box`、`.dl-sticky`、`.dl-mark`、`.dl-btn`、`.dl-pen-blue` / `.dl-pen-red` / `.dl-pen-green` 工具类与 `var(--dl-paper)` / `var(--dl-ink)` token。需要明暗主题同步或动态自适应高度时，引入 `/docloop/guest.js` 并声明 `caps="theme,frame"`（仅引入 `/docloop/tokens.css` 而不加载 `guest.js` 的画布也可正常工作）：
+  ```html
+  <script src="/docloop/guest.js"></script>
+  <script>
+    (async () => {
+      const guest = await window.DocloopGuest.connectGuest({ caps: ['theme', 'frame'] });
+      // 主题（<html data-theme>）与 ResizeObserver 高度同步会自动生效；
+      // 如需在手动重绘后主动调整高度：
+      if (guest.hasCap('frame')) await guest.requestResize(document.body.scrollHeight);
+    })();
+  </script>
   ```
+  不要手写 `window.parent.postMessage('*', ...)` 或直接请求未在指令 `caps="..."` 中声明的能力。
 - **控制高度与自包含**：不要加载外部 CDN 依赖；按内容设置合理 `height` 避免大块空白。
 - **Promote 时的演示清理生命周期**：草稿升格为 `stable` 时，`docloop promote` 会自动列出关联的 `embeds` 文件；对于仅为对齐阶段推演用的一次性交互原型，确认无长期文档价值后应随手清理其 HTML 文件及 `::embed` 引用。若删除或迁移了文档却遗留了 `public/embeds/<id>/`，`docloop check` 会发出 `embed/orphan-dir` 警告。
 
@@ -91,10 +90,10 @@ description: >-
 撰写文档前，先运行 `npx docloop components` 查看当前项目已定义的完整指令词表（核心指令 + 项目自定义组件）。按表达成本由低到高选择载体：
 
 1. **Markdown / Mermaid / `::code`（默认首选）**：列表、表格、`mermaid` 流程图能说清的内容不升级重型组件；需要展示实现逻辑时直接用 `::code[说明]{src="..." region="..."}` 活引用仓库 `#region`，面向后续 Agent 的细节放到 `:::agent`。
-2. **一次性交互画布（`::embed`）**：当静态文字与 Mermaid 难以说清复杂交互原型、动态状态或自定义可视化（包括 SVG / Canvas / CSS 动画）时，写入 `public/embeds/<doc-id>/` 并用 `::embed[文字摘要]{src="/embeds/<doc-id>/x.html"}` 嵌入；**不要把 `<svg>`/`<style>`/`<script>`/`<canvas>` 直接写进 `.md`**。
-3. **项目级自定义组件（`docloop/components/<name>/`）**：当某类表达模式在项目里**第二次被复用**，或用户明确要求抽成可复用组件时，执行 `npx docloop component new <name>`（或 `--kind leaf`）生成组件骨架：
-   - 必须定义 `component.json`（含 `name`、`kind`、`label`、`attrs`、`description`、`textEquivalent`、`example`）与 `element.js`（无框架 Web Component，在服务端渲染的标题/子内容 HTML 上渐进增强，禁用 JS 时纯文本仍完整可读），可选 `style.css`（使用 `--dl-*` 变量保持明暗主题一致）；
-   - 站点仅在页面实际出现 `<docloop-x-<name>>` 时懒加载对应的 `element.js`，未使用的页面零加载开销；
+2. **一次性 / 非信任交互画布（`::embed`）**：当静态文字与 Mermaid 难以说清复杂交互原型、动态状态、外部脚本拼装或仅用于当前草稿的一次性演示时，写入 `public/embeds/<doc-id>/` 并用 `::embed[文字摘要]{src="/embeds/<doc-id>/x.html" caps="theme,frame"}` 在沙盒内隔离嵌入，通过 `/docloop/guest.js` 与 `tokens.css` 接入主题和高度通信；**不要把 `<svg>`/`<style>`/`<script>`/`<canvas>` 直接写进 `.md`**。
+3. **可信可复用项目级组件（`docloop/components/<name>/`）**：当某类视觉表达模式可信且会在项目里**多篇文档复用**（例如时间线、对比矩阵、状态徽章），或用户明确要求抽成可复用页面内组件时，优先使用页面内项目组件，执行 `npx docloop component new <name>`（或 `--kind leaf`）生成组件骨架：
+   - 必须定义 `component.json`（含 `name`、`kind`、`label`、`attrs`、`description`、`textEquivalent`、`example`）与 `element.js`（默认导出 `{ inject?: string[], apply(ctx, { el, attrs, label }) }` Cordis 插件对象，只读取声明在 `inject` 中的宿主服务、禁止注册 `window` 级监听，并用 `ctx.effect` 在服务端预渲染的 HTML 上渐进增强，节点移除或禁用 JS 时回退内容仍完整可读），可选 `style.css`（使用 `--dl-*` 变量保持明暗主题一致）；
+   - 站点仅在页面实际出现 `<docloop-x-<name>>` 时按需懒加载对应的 `element.js`，按实例挂载并随节点移除自动销毁 fiber；
    - 命名不得与核心指令或 Starlight 内置 aside（`note`/`tip`/`caution`/`danger`）冲突。
 4. **提议沉淀回核心词表**：若某个项目组件在多个仓库被证明是通用刚需，可在复盘文档中提议将其升格为 `docloop` 核心指令。
 
@@ -214,7 +213,8 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 - **属性**：
   - `src="/embeds/<doc-id>/x.html"`（必填）：必填：位于站点 public/embeds/ 下的 HTML 文件路径
   - `height=480`（可选，默认 `480`）：可选：画布高度（像素）
-- **文本等价**：交互式前端画布的文字等价描述；HTML 源码位于 public/embeds/，引入 /docloop/tokens.css 保持主题一致。
+  - `caps="theme,frame"`（可选，默认 `theme,frame`）：可选：授予沙盒内嵌页面的能力白名单（逗号分隔，支持 theme、frame；默认 theme,frame）
+- **文本等价**：交互式前端画布的文字等价描述；HTML 源码位于 public/embeds/，引入 /docloop/tokens.css（及可选 /docloop/guest.js）保持主题一致。
 - **校验规则**：文字摘要必填（error）；src 必填且对应 public/ 下的文件必须存在（error）。
 
 ```markdown

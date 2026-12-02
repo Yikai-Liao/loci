@@ -148,7 +148,7 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 **渲染效果：**
 
 <div class="docloop-example-preview">
-<docloop-embed class="docloop-block docloop-embed" data-docloop="embed" data-src="/embeds/guides/components/demo.html" data-height="360" data-summary="docloop 反馈折叠与静态回退交互画布"><div class="docloop-embed__bar"><span class="docloop-eyebrow">INTERACTIVE</span><span class="docloop-embed__summary">docloop 反馈折叠与静态回退交互画布</span><a class="docloop-embed__open" href="/embeds/guides/components/demo.html" target="_blank" rel="noopener noreferrer" title="在新标签页打开">↗</a></div><iframe class="docloop-embed__frame" src="/embeds/guides/components/demo.html" title="docloop 反馈折叠与静态回退交互画布" height="360" sandbox="allow-scripts" style="height:360px"></iframe></docloop-embed>
+<docloop-embed class="docloop-block docloop-embed" data-docloop="embed" data-src="/embeds/guides/components/demo.html" data-height="360" data-caps="theme,frame" data-summary="docloop 反馈折叠与静态回退交互画布"><div class="docloop-embed__bar"><span class="docloop-eyebrow">INTERACTIVE</span><span class="docloop-embed__summary">docloop 反馈折叠与静态回退交互画布</span><a class="docloop-embed__open" href="/embeds/guides/components/demo.html" target="_blank" rel="noopener noreferrer" title="在新标签页打开">↗</a></div><iframe class="docloop-embed__frame" src="/embeds/guides/components/demo.html" title="docloop 反馈折叠与静态回退交互画布" height="360" sandbox="allow-scripts" style="height:360px"></iframe></docloop-embed>
 </div>
 
 ## `files`
@@ -280,3 +280,63 @@ flowchart LR
 </div>
 
 <!-- DOCLOOP:REFERENCE:END -->
+
+## 编写组件与沙箱演示
+
+当你需要编写跨页面复用的项目组件，或带复杂逻辑的独立交互画布时，docloop 客户端基于 `@deepseek-ai/cordis` 与 `comlink` 提供两套声明式契约：**页面内项目组件**与**沙盒隔离嵌入画布**。
+
+### 宿主服务与事件（Services & Events）
+
+宿主运行时在根 `Context` 上注册以下 5 个稳定服务：
+
+| 服务 key | 职责说明 | 主要事件 / 能力 |
+|---|---|---|
+| `page` | 读取 `#docloop-page-data`、站点模式（`dev` / `static` / `production`）与中英文标签 | `ctx.page.mode`、`ctx.page.docId`、`ctx.page.labels` |
+| `theme` | 解析 `<html data-theme>` 与系统暗色偏好并监听切换 | `ctx.theme.current()`；事件 `ctx.on('theme/change', fn)` |
+| `feedback` | 折叠反馈线程、触发提交前管道与开发态 JSONL 持久化 | `ctx.feedback.threads`、`submit()`；事件 `feedback/changed` 与 `feedback/before-submit`（waterfall） |
+| `anchors` | 扫描 `.sl-markdown-content` 内可批注标题与决策块锚点 | `ctx.anchors.discover()`；事件 `ctx.on('anchors/changed', fn)` |
+| `sandbox` | 管理 `::embed` iframe 的单次 `MessagePort` 握手与能力裁剪暴露 | 暴露白名单能力给 `/docloop/guest.js`；越权请求触发 `sandbox/error` |
+
+### 项目组件契约（`component.json` 与 `element.js`）
+
+每个项目自定义组件放在 `docloop/components/<name>/` 下，包含 `component.json`（词表元信息，决定 `docloop check` 校验规则、文本等价说明与生成文档）与 `element.js`（浏览器端渐进增强）：
+
+- **`component.json` 必填字段**：`name`（kebab-case，不得与核心指令或 Starlight aside 重名）、`kind`（`container` | `leaf`）、`label`（`{ required, description }`）、`attrs`（`{ name, required, values?, defaultValue?, description }[]`）、`description`、`textEquivalent`、`example`。
+- **`element.js` 契约**：通过 `npx docloop component new <name>` 生成的项目组件默认导出一个 Cordis 插件对象 `{ inject?: string[], apply(ctx, { el, attrs, label }) }`：
+
+- **显式声明依赖（`inject`）**：组件只能读取 `inject` 中声明过的宿主服务；未声明的服务会被加载器隔离并拒绝访问。
+- **禁止注册全局 `window` 监听**：一切 DOM 副作用、定时器、事件订阅均应放在 `ctx.effect(() => { ... return () => cleanup; })` 或 `ctx.on(...)` 中。
+- **按实例挂载与自动卸载**：加载器为页面上每个 `<docloop-x-<name>>` 实例挂载独立 Cordis fiber；当节点离开 DOM（或热更新重载）时自动执行清理函数并恢复状态。
+- **保留纯文本回退**：服务端预先把原始子内容渲染在 `.docloop-x__body` 中，禁用 JS 或加载前仍保持完整可读。
+
+```js
+export default {
+  name: 'status-pill',
+  inject: ['theme'],
+  apply(ctx, { el, attrs, label }) {
+    return ctx.effect(() => {
+      el.dataset.upgraded = 'true';
+      el.dataset.theme = ctx.theme.current();
+      const offTheme = ctx.on('theme/change', (nextTheme) => {
+        el.dataset.theme = nextTheme;
+      });
+      return () => {
+        offTheme();
+        delete el.dataset.upgraded;
+        delete el.dataset.theme;
+      };
+    });
+  },
+};
+```
+
+### 沙盒演示契约（`/docloop/guest.js` 与 `caps`）
+
+`::embed` iframe 始终保持 `sandbox="allow-scripts"`（不授予 `allow-same-origin`）。除引入 `/docloop/tokens.css` 继承白板/暗色变量外，可在 `<head>` 或正文末尾用 `<script src="/docloop/guest.js"></script>` 引入 Guest SDK（不走 CORS 限制，适用于 `astro preview` 与任何静态托管）：
+
+1. Guest 调用 `window.DocloopGuest.connectGuest({ caps: ['theme', 'frame'] })` 后向父窗口发送一次 `{ type: 'docloop:hello', caps }`；
+2. Host `sandbox` 服务校验指令上的 `caps="..."` 白名单（默认 `theme,frame`），创建 `MessageChannel` 并移交 `port2`，通过 `Comlink` 仅暴露被批准的能力对象（未声明的能力直接缺省并打印错误日志）；
+3. Guest 侧获得一个包含代理服务 `theme`（`current`、`get()`、`theme/change`）与 `frame`（`resize(height)`）的 Cordis `Context`（未来保留槽位 `review` 当前处于未启用状态）。
+
+> 若画布只需纯静态或局部交互（不需自动改写 iframe 高度或响应动态主题切换），只引入 `/docloop/tokens.css` 即可正常渲染。
+

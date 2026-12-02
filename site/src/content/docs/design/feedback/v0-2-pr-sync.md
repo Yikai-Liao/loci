@@ -41,7 +41,7 @@ flowchart LR
 
 ## 交互演示
 
-::embed[按行号挂的评论在改动后失效，按标题锚点挂的仍能对上，所以同步时必须解析 #anchor]{src="/embeds/design/feedback/v0-2-pr-sync/anchors.html" height=360}
+::embed[按行号挂的评论在改动后失效，按标题锚点挂的仍能对上，所以同步时必须解析 #anchor]{src="/embeds/design/feedback/v0-2-pr-sync/anchors.html" height=260 caps="theme,frame"}
 
 ## 需要拍板的问题
 

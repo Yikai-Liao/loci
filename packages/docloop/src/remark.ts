@@ -415,6 +415,9 @@ export function buildDirectiveElement(
       const rawHeight = typeof attrs.height === 'string' ? Number(attrs.height) : 480;
       const height =
         Number.isFinite(rawHeight) && rawHeight > 0 ? Math.round(rawHeight) : 480;
+      const hasExplicitCaps =
+        'caps' in attrs && attrs.caps !== undefined && attrs.caps !== null;
+      const capsAttr = hasExplicitCaps ? String(attrs.caps).trim() : 'theme,frame';
       const summary = labelText || (isEn ? 'Interactive embed' : '交互演示画布');
       const barChildren: Array<Content | CustomMdastNode> = [
         el('span', { className: 'docloop-eyebrow' }, [textNode('INTERACTIVE')]),
@@ -477,6 +480,7 @@ export function buildDirectiveElement(
           'data-docloop': 'embed',
           'data-src': safeSrc,
           'data-height': String(height),
+          'data-caps': capsAttr,
           'data-summary': summary,
         },
         children,

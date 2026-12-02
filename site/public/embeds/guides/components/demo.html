@@ -33,33 +33,11 @@
   </div>
   <div class="dl-sticky dl-sticky--mint state-out" id="state">当前折叠状态：open=1, resolved=0</div>
   <script>
-    function sendHeight() {
-      var h = document.body.scrollHeight;
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'docloop:resize', height: h }, '*');
-      }
-    }
-    window.addEventListener('message', function (ev) {
-      if (ev.source !== window.parent || !ev.data || typeof ev.data !== 'object') return;
-      if (ev.data.type === 'docloop:theme' && (ev.data.theme === 'light' || ev.data.theme === 'dark')) {
-        document.documentElement.dataset.theme = ev.data.theme;
-        sendHeight();
-      }
-    });
-    window.addEventListener('load', function () {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'docloop:ready' }, '*');
-      }
-      sendHeight();
-    });
-    window.addEventListener('resize', sendHeight);
-
     let open = 1;
     let resolved = 0;
     const state = document.getElementById('state');
     function render() {
       state.textContent = `当前折叠状态：open=${open}, resolved=${resolved}（append-only JSONL fold 结果）`;
-      sendHeight();
     }
     document.getElementById('add-comment').addEventListener('click', () => {
       open += 1;

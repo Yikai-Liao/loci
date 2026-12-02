@@ -1,12 +1,12 @@
 ---
-title: 系统架构与核心决策（D1⁠–⁠D8）
+title: 系统架构与核心决策（D1⁠–⁠D9）
 description: docloop 自身的模块边界、数据流与基础架构决策记录。
 status: stable
 kind: architecture
 updated: 2026-12-02
 code:
   - packages/docloop/src/*.ts
-  - packages/docloop/src/client/index.ts
+  - packages/docloop/src/client/**/*.ts
 ---
 
 ## 全局数据流
@@ -14,15 +14,15 @@ code:
 ```mermaid
 flowchart LR
   MD[".md 源码（含指令）"] --> Parser["doc-model.ts / remark.ts"]
-  Parser --> CLI["CLI（check / promote / feedback）"]
+  Parser --> CLI["CLI（check / promote / feedback / context）"]
   Parser --> Vite["Starlight 插件 & 虚拟数据模块"]
   Log[".docloop/feedback/*.jsonl"] --> Feedback["feedback.ts（事件折叠）"]
   Feedback --> CLI
   Feedback --> Vite
-  Vite --> UI["Web Components + /docloop/ 评审台"]
+  Vite --> UI["Cordis 浏览器运行时 + Comlink 沙盒 + /docloop/ 评审台"]
 ```
 
-## 架构决策记录（D1–D8）
+## 架构决策记录（D1–D9）
 
 :::decision[D1：Single Source = Markdown + Remark Directives]{#d1 status=accepted}
 同一份 `.md` 文件即是 Agent 的输入源，也是站点的渲染源。不采用 MDX + 导出脚本（避免双份表达漂移）或 YAML 大块数据（手写体验差）。
@@ -56,6 +56,30 @@ flowchart LR
 文档始终放置在所属功能与主题目录（如 `design/feedback/`、`guides/`）下，任意深度均可存放草稿与稳态文档；生命周期（`draft` / `aligned` / `stable` / `superseded`）**仅由** frontmatter `status` 表达：单一表示消除了目录与状态不一致的边界，`docloop promote` 默认原地转为 `stable` 而不再被迫改动所有跨文档链接，嵌套折叠的主题目录树也能自然随项目规模扩展。
 :::
 
+### 浏览器运行时与沙盒底座选型
+
+::::options[D9 浏览器运行时与组件沙箱方案对比]
+:::option[@deepseek-ai/cordis + comlink]{chosen}
+以精确锁版本的 `@deepseek-ai/cordis@4.1.0` 作为浏览器端服务容器（`page` / `theme` / `feedback` / `anchors` / `sandbox`）与插件 fiber 生命周期底座，借助 `ctx.effect` / `ctx.on` 实现监听、Observer、DOM 挂载的可逆回收，通过 `feedback/before-submit` waterfall 组合引用与立场增强；`::embed` 沙盒经单次握手移交 `MessagePort`，直接用 `comlink`（`expose` / `wrap` / `proxy`）承载能力受限的 RPC。两者均为纯浏览器 ESM（无 Node polyfill），实测压缩后 `guest.js` 仅 ~13.1 KB gzip、host 核心 ~22.1 KB gzip。
+:::
+:::option[保持现状打补丁]
+继续在单体 `client/index.ts` 与散落的 Custom Element 里用 `initialized` / `querySelector` 布尔守卫防止重复挂载、用 `postMessage('*')` + `ev.source` 散落通信。无法在 HMR 或节点卸载时完整回收监听与 DOM，新增沙盒能力缺少能力白名单边界。
+:::
+:::option[手写插件系统 / 手写 RPC]
+自行维护服务注册表、依赖激活顺序、`waterfall` 管线与 `MessagePort` 请求关联 / 错误透传协议，重复造轮子且边界语义（如重入销毁、Promise 错误序列化、回调代理清理）极易出错。
+:::
+:::option[@deepseek-ai/dsh-cordis-client-runner / dsh-cordis-host-runner]
+peerDependencies 会拉入 React 以及整套 dsh `agent` / `llm` / `session` / `api-gateway` 运行时栈，且均处于 `rc` 阶段，体积与复杂度远超文档站轻量定位。
+:::
+:::option[@deepseek-ai/cordis-plugin-hmr]
+面向 Node / chokidar 文件系统监听与后端插件热替换；docloop 的浏览器端 HMR 由 Vite 驱动，只需 fiber 级可逆卸载重装，不需要在客户端引入 Node 文件监视。
+:::
+::::
+
+:::decision[D9: 浏览器运行时与组件沙箱基于 cordis]{#d9 status=accepted}
+客户端宿主与 `::embed` 沙盒运行时统一构建在 `@deepseek-ai/cordis` 与 `comlink` 之上（服务端构建/CLI/remark/check 保持纯 Node 零引入）；项目自定义组件遵循 `{ inject, apply(ctx, { el, attrs, label }) }` 契约按元素实例挂载独立 fiber，沙盒画布仅能通过 `MessagePort` 消费显式 `caps` 授权的能力。**已知风险与缓解**：精确锁定 `@deepseek-ai/cordis` 为 `4.1.0` 与 `comlink` 精确版本（不使用 `^` 浮动），并以单元销毁测试、HMR 重挂载测试及真实浏览器双模式沙盒 E2E 守卫我们依赖的每项语义。
+:::
+
 ## 模块代码地图
 
 ::code[核心反馈事件折叠逻辑（事件溯源状态计算）]{src="packages/docloop/src/feedback.ts" region="foldFeedback"}
@@ -69,6 +93,7 @@ flowchart LR
 - `packages/docloop/src/project.ts` — 跨 CLI 与插件共享的站点及 Git 仓库加载器
 - `packages/docloop/src/check.ts` — 生命周期、决策唯一性与遗留代码门禁检查
 - `packages/docloop/src/promote.ts` — 门禁校验、文件迁移、embeds 与链接重写
-- `packages/docloop/src/integration.ts` — Starlight 插件、dev 反馈端点、`/docloop/` 路由与 `/docloop/tokens.css`
-- `packages/docloop/src/client/index.ts` — 无框架 Web Components、页边批注与抽屉面板
+- `packages/docloop/src/integration.ts` — Starlight 插件、dev 反馈端点、`/docloop/` 路由、`/docloop/tokens.css` 与 `/docloop/guest.js`
+- `packages/docloop/src/client/index.ts` — 基于 `@deepseek-ai/cordis` 的浏览器宿主运行时、插件与项目组件加载器
+- `packages/docloop/src/client/guest.ts` — 打包为 `/docloop/guest.js` 的沙盒 Guest Cordis 运行时（`comlink` + `MessagePort`）
 :::

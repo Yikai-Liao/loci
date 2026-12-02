@@ -907,25 +907,28 @@ async function cmdComponent(
     example,
   };
 
-  const elementJs = `const TAG = '${tagName}';
-
-class DocloopCustom${name
-    .split('-')
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join('')}Element extends HTMLElement {
-  connectedCallback() {
-    if (this.dataset.upgraded === 'true') return;
-    this.dataset.upgraded = 'true';
-    this.classList.add('${classPrefix}--ready');
-  }
-}
-
-if (typeof customElements !== 'undefined' && !customElements.get(TAG)) {
-  customElements.define(TAG, DocloopCustom${name
-    .split('-')
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join('')}Element);
-}
+  const elementJs = `export default {
+  name: '${name}',
+  inject: ['theme'],
+  apply(ctx, { el, attrs, label }) {
+    return ctx.effect(() => {
+      el.dataset.upgraded = 'true';
+      el.dataset.theme = ctx.theme.current();
+      el.classList.add('${classPrefix}--ready');
+      const offTheme = ctx.on('theme/change', (nextTheme) => {
+        el.dataset.theme = nextTheme;
+      });
+      void attrs;
+      void label;
+      return () => {
+        offTheme();
+        delete el.dataset.upgraded;
+        delete el.dataset.theme;
+        el.classList.remove('${classPrefix}--ready');
+      };
+    });
+  },
+};
 `;
 
   const styleCss = `/* Custom styles for <${tagName}> using docloop theme tokens */

@@ -302,6 +302,13 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
           .map((spec) => spec.stylePath)
           .filter((p): p is string => Boolean(p));
         const kitCssPath = path.join(pkgRoot, 'src/styles/kit.css');
+        const readEmbedTokensCss = async (): Promise<string> => {
+          const tokensCss = await fs.readFile(resolvedTheme.tokensPath, 'utf8');
+          const kitCss = fsSync.existsSync(kitCssPath)
+            ? await fs.readFile(kitCssPath, 'utf8')
+            : '';
+          return kitCss ? `${tokensCss}\n${kitCss}` : tokensCss;
+        };
 
         const customCss = [
           ...resolvedTheme.customCssEntries,
@@ -437,13 +444,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
               injectScript('page', "import 'docloop/client';\nimport 'virtual:docloop/components';");
 
               const prefixedTokensPath = prefixBase('/docloop/tokens.css', astroConfig.base);
-              const readEmbedTokensCss = async (): Promise<string> => {
-                const tokensCss = await fs.readFile(resolvedTheme.tokensPath, 'utf8');
-                const kitCss = fsSync.existsSync(kitCssPath)
-                  ? await fs.readFile(kitCssPath, 'utf8')
-                  : '';
-                return kitCss ? `${tokensCss}\n${kitCss}` : tokensCss;
-              };
+              const prefixedGuestPath = prefixBase('/docloop/guest.js', astroConfig.base);
+              const guestDistPath = path.join(pkgRoot, 'dist/client/guest.js');
 
               updateAstroConfig({
                 vite: {
@@ -453,13 +455,13 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       : undefined,
                   plugins: [
                     {
-                      name: 'vite-plugin-docloop-tokens-css',
+                      name: 'vite-plugin-docloop-embed-assets',
                       enforce: 'post',
                       configureServer(server) {
                         // Must run in a post-ordered Vite post-hook so it sits ahead of
                         // Astro's vite-plugin-astro-server post-hook (secFetchMiddleware).
                         // Sandboxed embeds (<iframe sandbox="allow-scripts">) have an opaque null origin,
-                        // so style subresource requests carry Sec-Fetch-Site: cross-site.
+                        // so style/module requests carry Sec-Fetch-Site: cross-site.
                         return () => {
                           server.middlewares.stack.unshift({
                             route: '',
@@ -472,16 +474,25 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                                 return next();
                               }
                               const reqUrl = new URL(req.url ?? '/', 'http://localhost');
-                              if (
-                                reqUrl.pathname !== '/docloop/tokens.css' &&
-                                reqUrl.pathname !== prefixedTokensPath
-                              ) {
+                              const isTokens =
+                                reqUrl.pathname === '/docloop/tokens.css' ||
+                                reqUrl.pathname === prefixedTokensPath;
+                              const isGuest =
+                                reqUrl.pathname === '/docloop/guest.js' ||
+                                reqUrl.pathname === prefixedGuestPath;
+                              if (!isTokens && !isGuest) {
                                 return next();
                               }
-                              void readEmbedTokensCss()
-                                .then((css) => {
+                              const readAsset = isTokens
+                                ? readEmbedTokensCss()
+                                : fs.readFile(guestDistPath, 'utf8');
+                              const contentType = isTokens
+                                ? 'text/css; charset=utf-8'
+                                : 'text/javascript; charset=utf-8';
+                              void readAsset
+                                .then((body) => {
                                   res.statusCode = 200;
-                                  res.setHeader('Content-Type', 'text/css; charset=utf-8');
+                                  res.setHeader('Content-Type', contentType);
                                   res.setHeader('Cache-Control', 'no-cache');
                                   res.setHeader('Access-Control-Allow-Origin', '*');
                                   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -489,7 +500,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                                     res.end();
                                     return;
                                   }
-                                  res.end(css);
+                                  res.end(body);
                                 })
                                 .catch((err) => {
                                   res.statusCode = 500;
@@ -519,22 +530,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                             )
                             .join(',\n');
                           return [
-                            `const DOCLOOP_COMPONENT_LOADERS = [\n${entries}\n];`,
-                            'async function hydrateDocloopComponents() {',
-                            '  for (const entry of DOCLOOP_COMPONENT_LOADERS) {',
-                            '    if (document.querySelector(entry.tag)) {',
-                            '      await entry.load();',
-                            '    }',
-                            '  }',
-                            '}',
-                            "if (typeof document !== 'undefined') {",
-                            "  if (document.readyState === 'loading') {",
-                            "    document.addEventListener('DOMContentLoaded', () => void hydrateDocloopComponents(), { once: true });",
-                            '  } else {',
-                            '    void hydrateDocloopComponents();',
-                            '  }',
-                            "  document.addEventListener('astro:page-load', () => void hydrateDocloopComponents());",
-                            '}',
+                            "import { registerProjectComponents } from 'docloop/client';",
+                            `registerProjectComponents([\n${entries}\n]);`,
                           ].join('\n');
                         }
                         if (id !== RESOLVED_VIRTUAL_MODULE_ID) return;
@@ -769,13 +766,16 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
               const outDir = fileURLToPath(dir);
               const outTokensPath = path.join(outDir, 'docloop/tokens.css');
               if (fsSync.existsSync(resolvedTheme.tokensPath)) {
-                const tokensCss = await fs.readFile(resolvedTheme.tokensPath, 'utf8');
-                const kitCss = fsSync.existsSync(kitCssPath)
-                  ? await fs.readFile(kitCssPath, 'utf8')
-                  : '';
-                const css = kitCss ? `${tokensCss}\n${kitCss}` : tokensCss;
+                const css = await readEmbedTokensCss();
                 await fs.mkdir(path.dirname(outTokensPath), { recursive: true });
                 await fs.writeFile(outTokensPath, css, 'utf8');
+              }
+
+              const guestDistPath = path.join(pkgRoot, 'dist/client/guest.js');
+              if (fsSync.existsSync(guestDistPath)) {
+                const outGuestPath = path.join(outDir, 'docloop/guest.js');
+                await fs.mkdir(path.dirname(outGuestPath), { recursive: true });
+                await fs.copyFile(guestDistPath, outGuestPath);
               }
 
               const project = await loadProject(setupSiteRoot);
