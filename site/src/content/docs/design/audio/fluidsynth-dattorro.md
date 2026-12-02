@@ -1,22 +1,62 @@
 ---
 title: FluidSynth Dattorro 混响的块处理优化
-description: 用环形缓冲区交互演示、补丁源码和计时数据解释分块调度、反馈时序与自动向量化。
+description: 先听出回声和板式混响的区别，再从延迟、反馈和采样解释 FluidSynth 的 Dattorro 分块优化。
 status: draft
 kind: proposal
 updated: 2026-12-03
 ---
 
 :::tldr
-**改动**　<mark>把混响从逐帧跑完整条路径，改为让每一级处理一个安全子块。</mark> 连续内存循环让编译器能一次计算多帧，左右 Tank 的阻尼各自沿时间递推。
-
-**实测**　Windows x64 的独立 Dattorro 耗时下降 50.7%–53.3%。同一提交在 Linux x64 的两首整曲上，float 渲染 CPU 耗时下降 4.1%–5.2%，double 的区间跨零。
-
-**范围**　候选 `f8d0dabd` 相对基线 `5f606c30` 改两个文件，+194 / −96 行。评审重点是短延迟、跨环尾和左右反馈相差一帧时的读写顺序。 [完整补丁](https://github.com/Yikai-Liao/fluidsynth/compare/5f606c30a5b4ebab2521bf8e9057026af9ad7dcf...f8d0dabd00843e203f8ce116459ce5f37206ce08)
+敲击声只持续一瞬，板式混响会在后面留下由许多细小回声叠成的尾音。Dattorro 用数字延迟和反馈生成这段尾音。<mark>这个补丁改变生成尾音的计算顺序，让程序能成批处理样本。</mark>
 :::
 
-## 逐帧实现的依赖在哪里
+## 先听一声敲击
 
-Dattorro 板式混响将单声道发送信号送入预延迟、带宽低通和四级输入全通，再进入左右两条交叉反馈的 Tank。每个输出声道从 Tank 的延迟线取七个位置做带符号求和，最后按湿声增益和宽度混成立体声。一个 **tap** 就是延迟线上的一个读取位置。 [Dattorro 原论文](https://aes.org/publications/elibrary/elibrary-page/?id=10160)
+敲一下金属薄板，手已经离开，板还会振动一会儿。板式混响追求的就是这种密集、逐渐消失的尾音。Dattorro 在 1997 年发表了一套用数字信号处理模拟这种效果的方法，FluidSynth 实现了这套结构。 [论文图 1 与 §1.3](https://nagasm.org/ASL/Sketch14/fig5/EffectDesignPart1.pdf#page=3)
+
+::embed[试听同一次短响的干声、以 250 毫秒为间隔的规则回声，以及 FluidSynth Dattorro 生成的立体声混响尾音]{src="/embeds/design/audio/fluidsynth-dattorro/listen.html" height=310 caps="theme,frame"}
+
+**干声**是送入效果器之前的信号，**湿声**是效果器生成的声音。第三段只播放湿声，所以更容易听见尾音。它由补丁前的 FluidSynth Dattorro 引擎生成，三段各自调整到相同的峰值，方便试听。 [试听使用的基线实现](https://github.com/FluidSynth/fluidsynth/blob/5f606c30a5b4ebab2521bf8e9057026af9ad7dcf/src/rvoice/fluid_rev_dattorro.cpp)
+
+## 回声是怎么做出来的
+
+**延迟线**会把声音暂存一会儿。设延迟是 250 毫秒，那么一声敲击在 250 毫秒后会从延迟线出来。把延迟后的信号减半，一份加到原声，一份送回延迟线。送回去再处理就是**反馈**。声音每轮都要再等 250 毫秒，振幅再减半。
+
+| 敲击后经过的时间 | 听到的声音 | 相对振幅 |
+| --- | --- | ---: |
+| 0 ms | 原始敲击 | 1 |
+| 250 ms | 第一声回声 | 1/2 |
+| 500 ms | 第二声回声 | 1/4 |
+| 750 ms | 第三声回声 | 1/8 |
+
+第二段试听用的就是这个规则。回声的间隔很整齐，每一声都听得出来。要得到板式混响的连续感，就要在不同时间产生很多更密的回声。
+
+## Dattorro 怎样把回声变成混响
+
+信号先经过一小段**预延迟**和一层带宽滤波，再经过四个**扩散器**。每个扩散器内部有自己的短延迟，它把一次短响分散到多个时刻。几级串起来，进入反馈回路时已经是一串细小的响应。代码里用来做扩散的这种滤波器叫**全通滤波器**。 [Dattorro §1.3.1 与 §1.3.3](https://nagasm.org/ASL/Sketch14/fig5/EffectDesignPart1.pdf#page=4)
+
+接下来，信号进入两条首尾相接的支路，在两边来回传递。它们共同组成论文里的 **Tank**，也就是让声音反复循环的部分。两边有不同长度的延迟，经过回路时信号会变弱，**阻尼**还会让高频更快衰减。这样，即使输入已经归零，先前存进延迟线的声音还会继续流出来，形成尾音。 [Dattorro §1.3.2](https://nagasm.org/ASL/Sketch14/fig5/EffectDesignPart1.pdf#page=4)
+
+```mermaid
+flowchart TD
+    I["一次短响"] --> A["预延迟、滤波、扩散"]
+    A --> B["左侧支路"]
+    A --> C["右侧支路"]
+    B -->|延迟后送到右边| C
+    C -->|延迟后送回左边| B
+    B --> O["多处取样，混成左右湿声"]
+    C --> O
+```
+
+**tap** 是延迟线里的一个读取位置。可以把它想成在同一段历史声音中，分别取稍早、再早一点的值。FluidSynth 给左、右输出各选七个位置，有的相加，有的相减。两个声道取的位置不同，于是同一声输入可以产生立体声的混响尾音。 [论文表 2](https://nagasm.org/ASL/Sketch14/fig5/EffectDesignPart1.pdf#page=6)
+
+## 从原理到补丁
+
+数字音频里，程序按固定间隔读写声音。以 44.1 kHz 为例，每秒有 44,100 帧，64 帧大约是 1.45 毫秒。延迟线里的声音往往已经存了几十毫秒。**如果接下来这 1.45 毫秒所需的旧值已经在缓冲区里，程序就可以让同一级先算完这批样本，再交给下一级。** 后面的环形缓冲区演示会展示这个条件何时成立。
+
+这就是补丁的出发点。候选 `f8d0dabd` 相对基线 `5f606c30` 改两个文件，+194 / −96 行。代码评审重点是短延迟、跨环尾和左右反馈相差一帧时的读写顺序。 [完整补丁](https://github.com/Yikai-Liao/fluidsynth/compare/5f606c30a5b4ebab2521bf8e9057026af9ad7dcf...f8d0dabd00843e203f8ce116459ce5f37206ce08)
+
+## 逐帧实现的依赖在哪里
 
 基线每次循环处理一帧。从输入一路做到末级混音，更新每条环形延迟线的游标和缓存输出，再处理下一帧。把这个外层循环的多帧直接放进 SIMD，编译器会同时遇到游标回绕、低通的逐帧反馈、左右 Tank 的读后写关系。 [基线逐帧循环](https://github.com/FluidSynth/fluidsynth/blob/5f606c30a5b4ebab2521bf8e9057026af9ad7dcf/src/rvoice/fluid_rev_dattorro.cpp#L180-L248)
 

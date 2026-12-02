@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>听出回声和板式混响的区别</title>
+  <link rel="stylesheet" href="/docloop/fonts.css" />
+  <link rel="stylesheet" href="/docloop/tokens.css" />
+  <style>
+    .clips { display: grid; gap: 0.6rem; }
+    .clip { display: grid; gap: 0.2rem; }
+    .clip h2 { margin: 0; font-size: 1rem; }
+    .clip p { margin: 0; color: var(--dl-ink-soft); }
+    audio { display: block; width: 100%; max-width: 26rem; height: 2.25rem; }
+  </style>
+</head>
+<body class="dl-paper dl-app">
+  <div class="clips">
+    <section class="clip">
+      <h2 id="dry-title">干声</h2>
+      <p>只听一次短促的敲击声。</p>
+      <audio controls preload="metadata" src="./dry.wav" aria-labelledby="dry-title"></audio>
+    </section>
+    <section class="clip">
+      <h2 id="echo-title">干声加简单回声</h2>
+      <p>同一声敲击每隔四分之一秒重复，逐次变弱。</p>
+      <audio controls preload="metadata" src="./echo.wav" aria-labelledby="echo-title"></audio>
+    </section>
+    <section class="clip">
+      <h2 id="plate-title">Dattorro 湿声</h2>
+      <p>只听混响生成的声音，留意尾音是怎样逐渐散掉的。</p>
+      <audio controls preload="metadata" src="./plate-wet.wav" aria-labelledby="plate-title"></audio>
+    </section>
+  </div>
+  <script src="/docloop/guest.js"></script>
+  <script>
+    const players = Array.from(document.querySelectorAll('audio'));
+    for (const player of players) {
+      player.addEventListener('play', () => {
+        for (const other of players) {
+          if (other !== player) other.pause();
+        }
+      });
+    }
+    void window.DocloopGuest?.connectGuest({ caps: ['theme', 'frame'] });
+  </script>
+</body>
+</html>
