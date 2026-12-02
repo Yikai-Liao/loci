@@ -1,6 +1,6 @@
 ---
 title: FluidSynth Dattorro 混响的块处理优化
-description: 先听出回声和板式混响的区别，再从延迟、反馈和采样解释 FluidSynth 的 Dattorro 分块优化。
+description: 用动画和声音看懂回声、板式混响与 FluidSynth 的 Dattorro 分块优化。
 status: draft
 kind: proposal
 updated: 2026-12-03
@@ -9,6 +9,10 @@ updated: 2026-12-03
 :::tldr
 敲击声只持续一瞬，板式混响会在后面留下由许多细小回声叠成的尾音。Dattorro 用数字延迟和反馈生成这段尾音。<mark>这个补丁改变生成尾音的计算顺序，让程序能成批处理样本。</mark>
 :::
+
+## 先看动画
+
+::embed[46 秒动画。先听规则回声，再看两条反馈支路怎样生成尾音，最后比较逐帧和按阶段计算的顺序]{src="/embeds/design/audio/fluidsynth-dattorro/animation.html" height=490 caps="theme,frame"}
 
 ## 先听一声敲击
 

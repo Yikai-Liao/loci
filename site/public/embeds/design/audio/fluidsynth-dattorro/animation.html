@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dattorro 混响与分块动画</title>
+  <link rel="stylesheet" href="/docloop/fonts.css" />
+  <link rel="stylesheet" href="/docloop/tokens.css" />
+  <style>
+    #dattorro-animation { display: grid; gap: 0.625rem; }
+    .playback { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; }
+    .playback input { width: 100%; margin: 0; accent-color: var(--dl-accent); }
+    .time { color: var(--dl-ink-soft); font-size: 0.75rem; font-family: var(--dl-font-mono); }
+    .chapters { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+    .chapters [aria-current="true"] { color: var(--dl-accent, currentColor); border-color: currentColor; }
+  </style>
+</head>
+<body class="dl-paper dl-app">
+  <div id="dattorro-animation" aria-label="Dattorro 混响与分块动画"></div>
+  <noscript>播放互动动画需要 JavaScript。下面的音频和文字也沿同样三个步骤讲解。</noscript>
+  <script src="/docloop/guest.js"></script>
+  <script>
+    void window.DocloopGuest?.connectGuest({ caps: ['theme', 'frame'] });
+  </script>
+  <script src="./animation.js"></script>
+</body>
+</html>
