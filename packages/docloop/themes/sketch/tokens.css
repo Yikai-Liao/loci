@@ -1,14 +1,10 @@
-/* docloop design tokens — "手绘白板 / Sketchnote" palette & embed sketch kit
- * Downstream projects can override any --dl-* CSS variable without touching JS config.
- * Shared across Starlight pages and standalone /docloop/tokens.css embeds.
- */
+/* docloop built-in theme: sketch ("手绘白板 / Sketchnote") — custom properties only, no @import */
 :root {
   --dl-font-hand: 'LXGW WenKai Screen', 'Kaiti SC', 'STKaiti', 'KaiTi', cursive, sans-serif;
   --dl-font-serif: var(--dl-font-hand);
   --dl-font-sans: var(--dl-font-hand);
   --dl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Dotted notebook paper light palette (WCAG AA checked) */
   --dl-paper: #fcfbf7;
   --dl-dot: rgba(45, 58, 75, 0.14);
   --dl-ink: #1f2937;
@@ -16,7 +12,6 @@
   --dl-ink-muted: var(--dl-ink-soft);
   --dl-ink-subtle: #5c6674;
 
-  /* Pen inks & marker washes */
   --dl-pen-blue: #2563eb;
   --dl-pen-red: #dc2626;
   --dl-pen-green: #15803d;
@@ -26,7 +21,6 @@
   --dl-tape-bg: rgba(255, 255, 255, 0.74);
   --dl-tape-border: rgba(31, 41, 55, 0.2);
 
-  /* Semantic aliases preserved for downstream compatibility */
   --dl-bg: var(--dl-paper);
   --dl-surface: rgba(255, 255, 255, 0.78);
   --dl-surface-muted: rgba(252, 251, 247, 0.92);
@@ -47,19 +41,33 @@
   --dl-danger: var(--dl-pen-red);
   --dl-danger-soft: rgba(220, 38, 38, 0.05);
 
-  /* Hand-drawn wobble geometry & ink offset shadows */
-  --dl-wobble-pill: 255px 15px 225px 15px / 15px 225px 15px 255px;
-  --dl-wobble-card: 4px 18px 6px 14px / 14px 6px 16px 4px;
-  --dl-wobble-box: 14px 4px 18px 6px / 6px 18px 4px 14px;
-  --dl-wobble-ask: 10px 22px 8px 18px / 18px 8px 20px 10px;
-  --dl-wobble-sticky: 2px 12px 3px 8px;
   --dl-radius: 6px;
   --dl-radius-sm: 4px;
+  --dl-radius-box: 14px 4px 18px 6px / 6px 18px 4px 14px;
+  --dl-radius-card: 4px 18px 6px 14px / 14px 6px 16px 4px;
+  --dl-radius-ask: 10px 22px 8px 18px / 18px 8px 20px 10px;
+  --dl-radius-pill: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  --dl-radius-sticky: 2px 12px 3px 8px;
+
+  --dl-tilt: -0.35deg;
+  --dl-tilt-sticky: 1deg;
+  --dl-tilt-sticky-alt: -0.6deg;
+  --dl-tilt-sticky-resolved: -0.9deg;
+  --dl-tilt-stamp: -2.2deg;
+
   --dl-shadow: 4px 4px 0 rgba(31, 41, 55, 0.11);
   --dl-shadow-sm: 2px 2px 0 currentColor;
+  --dl-shadow-offset: 4px 4px 0 rgba(31, 41, 55, 0.11);
+  --dl-shadow-ask: 4px 4px 0 rgba(220, 38, 38, 0.14);
+  --dl-shadow-chosen: 3px 3px 0 rgba(21, 128, 61, 0.16);
   --dl-shadow-sticky: 3px 4px 8px rgba(31, 41, 55, 0.11);
 
-  /* Starlight shell mapping */
+  --dl-border-width: 2px;
+  --dl-embed-border-style: dashed;
+  --dl-embed-border-color: var(--dl-pen-blue);
+  --dl-embed-bg: rgba(37, 99, 235, 0.03);
+  --dl-mermaid-look: handDrawn;
+
   --sl-font: var(--dl-font-hand);
   --sl-font-mono: var(--dl-font-mono);
   --sl-sidebar-width: 14.5rem;
@@ -94,6 +102,11 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
+    --dl-font-hand: 'LXGW WenKai Screen', 'Kaiti SC', 'STKaiti', 'KaiTi', cursive, sans-serif;
+    --dl-font-serif: var(--dl-font-hand);
+    --dl-font-sans: var(--dl-font-hand);
+    --dl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
     --dl-paper: #1f2428;
     --dl-dot: rgba(231, 229, 224, 0.11);
     --dl-ink: #e7e5e0;
@@ -130,12 +143,41 @@
     --dl-danger: var(--dl-pen-red);
     --dl-danger-soft: rgba(248, 113, 113, 0.10);
 
+    --dl-radius: 6px;
+    --dl-radius-sm: 4px;
+    --dl-radius-box: 14px 4px 18px 6px / 6px 18px 4px 14px;
+    --dl-radius-card: 4px 18px 6px 14px / 14px 6px 16px 4px;
+    --dl-radius-ask: 10px 22px 8px 18px / 18px 8px 20px 10px;
+    --dl-radius-pill: 255px 15px 225px 15px / 15px 225px 15px 255px;
+    --dl-radius-sticky: 2px 12px 3px 8px;
+
+    --dl-tilt: -0.35deg;
+    --dl-tilt-sticky: 1deg;
+    --dl-tilt-sticky-alt: -0.6deg;
+    --dl-tilt-sticky-resolved: -0.9deg;
+    --dl-tilt-stamp: -2.2deg;
+
     --dl-shadow: 4px 4px 0 rgba(0, 0, 0, 0.34);
+    --dl-shadow-sm: 2px 2px 0 currentColor;
+    --dl-shadow-offset: 4px 4px 0 rgba(0, 0, 0, 0.34);
+    --dl-shadow-ask: 4px 4px 0 rgba(248, 113, 113, 0.22);
+    --dl-shadow-chosen: 3px 3px 0 rgba(74, 222, 128, 0.20);
     --dl-shadow-sticky: 3px 4px 10px rgba(0, 0, 0, 0.42);
+
+    --dl-border-width: 2px;
+    --dl-embed-border-style: dashed;
+    --dl-embed-border-color: var(--dl-pen-blue);
+    --dl-embed-bg: rgba(96, 165, 250, 0.04);
+    --dl-mermaid-look: handDrawn;
   }
 }
 
 :root[data-theme='dark'] {
+  --dl-font-hand: 'LXGW WenKai Screen', 'Kaiti SC', 'STKaiti', 'KaiTi', cursive, sans-serif;
+  --dl-font-serif: var(--dl-font-hand);
+  --dl-font-sans: var(--dl-font-hand);
+  --dl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
   --dl-paper: #1f2428;
   --dl-dot: rgba(231, 229, 224, 0.11);
   --dl-ink: #e7e5e0;
@@ -172,8 +214,32 @@
   --dl-danger: var(--dl-pen-red);
   --dl-danger-soft: rgba(248, 113, 113, 0.10);
 
+  --dl-radius: 6px;
+  --dl-radius-sm: 4px;
+  --dl-radius-box: 14px 4px 18px 6px / 6px 18px 4px 14px;
+  --dl-radius-card: 4px 18px 6px 14px / 14px 6px 16px 4px;
+  --dl-radius-ask: 10px 22px 8px 18px / 18px 8px 20px 10px;
+  --dl-radius-pill: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  --dl-radius-sticky: 2px 12px 3px 8px;
+
+  --dl-tilt: -0.35deg;
+  --dl-tilt-sticky: 1deg;
+  --dl-tilt-sticky-alt: -0.6deg;
+  --dl-tilt-sticky-resolved: -0.9deg;
+  --dl-tilt-stamp: -2.2deg;
+
   --dl-shadow: 4px 4px 0 rgba(0, 0, 0, 0.34);
+  --dl-shadow-sm: 2px 2px 0 currentColor;
+  --dl-shadow-offset: 4px 4px 0 rgba(0, 0, 0, 0.34);
+  --dl-shadow-ask: 4px 4px 0 rgba(248, 113, 113, 0.22);
+  --dl-shadow-chosen: 3px 3px 0 rgba(74, 222, 128, 0.20);
   --dl-shadow-sticky: 3px 4px 10px rgba(0, 0, 0, 0.42);
+
+  --dl-border-width: 2px;
+  --dl-embed-border-style: dashed;
+  --dl-embed-border-color: var(--dl-pen-blue);
+  --dl-embed-bg: rgba(96, 165, 250, 0.04);
+  --dl-mermaid-look: handDrawn;
 
   --sl-color-bg: var(--dl-paper);
   --sl-color-bg-nav: var(--dl-surface-muted);
@@ -198,85 +264,3 @@
   --sl-color-hairline: var(--dl-border);
   --sl-color-hairline-shade: var(--dl-border);
 }
-
-/* Embed Sketch Kit (consumed via /docloop/tokens.css inside ::embed iframes) */
-.dl-paper {
-  background-color: var(--dl-paper);
-  background-image: radial-gradient(var(--dl-dot) 1.1px, transparent 1.1px);
-  background-size: 22px 22px;
-  color: var(--dl-ink);
-  font-family: var(--dl-font-hand);
-}
-
-.dl-box {
-  padding: 0.85rem 1rem;
-  border: 2px solid var(--dl-border-strong);
-  border-radius: var(--dl-wobble-card);
-  background: var(--dl-surface);
-  color: var(--dl-ink);
-  box-shadow: var(--dl-shadow);
-}
-
-.dl-sticky {
-  position: relative;
-  padding: 0.9rem 1rem 0.8rem;
-  background: var(--dl-sticky-yellow);
-  color: var(--dl-ink);
-  border: 1.5px solid var(--dl-border);
-  border-radius: var(--dl-wobble-sticky);
-  box-shadow: var(--dl-shadow-sticky);
-}
-
-.dl-sticky--mint {
-  background: var(--dl-sticky-mint);
-}
-
-.dl-mark {
-  background: linear-gradient(100deg, transparent 0%, var(--dl-highlighter) 3%, var(--dl-highlighter) 97%, transparent 100%);
-  color: inherit;
-  padding: 0 4px;
-  border-radius: 3px;
-}
-
-.dl-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.9rem;
-  border: 2px solid var(--dl-pen-blue);
-  border-radius: var(--dl-wobble-pill);
-  background: var(--dl-surface);
-  color: var(--dl-pen-blue);
-  font-family: var(--dl-font-hand);
-  font-size: 0.88rem;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 2px 2px 0 var(--dl-pen-blue);
-  transition: transform 100ms ease, box-shadow 100ms ease;
-}
-
-.dl-btn:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
-}
-
-.dl-btn:active:not(:disabled) {
-  transform: translate(1px, 1px);
-  box-shadow: none;
-}
-
-.dl-btn--red {
-  border-color: var(--dl-pen-red);
-  color: var(--dl-pen-red);
-  box-shadow: 2px 2px 0 var(--dl-pen-red);
-}
-
-.dl-btn--green {
-  border-color: var(--dl-pen-green);
-  color: var(--dl-pen-green);
-  box-shadow: 2px 2px 0 var(--dl-pen-green);
-}
-
-.dl-pen-blue { color: var(--dl-pen-blue); }
-.dl-pen-red { color: var(--dl-pen-red); }
-.dl-pen-green { color: var(--dl-pen-green); }

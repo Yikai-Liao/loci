@@ -66,6 +66,17 @@ description: >-
   ```
 - **控制高度与自包含**：不要加载外部 CDN 依赖；按内容设置合理 `height` 避免大块空白。
 
+## 主题与自定义换肤
+
+`docloop()` 默认启用 `theme: 'sketch'`（手绘白板与暗色黑板），支持通过参数一键切换或扩展为自定义主题：
+
+- **切换内置主题**：在 `astro.config.mjs` 中传入 `docloop({ theme: 'plain' })`，可去掉所有手绘倾斜、虚线与额外字体包（zero extra font transfer），完全继承宿主 Starlight 主题配色与排版，`mermaid` 自动回退为 `classic` 风格。
+- **生成并定制项目主题**（当用户要求按品牌色或自有风格换肤时）：
+  1. 执行 `npx docloop theme init --from plain --dir docloop-theme`（或 `--from sketch`）导出完整主题模板；
+  2. 在 `astro.config.mjs` 设置 `docloop({ theme: './docloop-theme' })`；
+  3. 同时维护 `docloop-theme/tokens.css` 中的浅色（`:root`）与暗色（`@media (prefers-color-scheme: dark)` 与 `:root[data-theme='dark']`）全量 `--dl-*` 变量（保持所有契约变量完整，且**不要在 `tokens.css` 内写 `@import`**；字体引入放到同目录 `fonts.css`，额外装饰放到 `skin.css`）；
+  4. 执行 `npx docloop check` 确认 `theme/missing-token` 与 `theme/tokens-import-forbidden` 均为 `0 warnings`。
+
 ## 组件参考
 
 <!-- DOCLOOP:REFERENCE:START -->
@@ -207,11 +218,11 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 - **用途**：客户端懒加载 Mermaid 图表，仅在包含 mermaid 代码块的页面加载渲染脚本。
 - **校验规则**：无需额外配置；静态回退时显示原始 Mermaid 源码。
 
-```markdown
+````markdown
 ```mermaid
 flowchart LR
   Draft --> Aligned --> Stable
 ```
-```
+````
 
 <!-- DOCLOOP:REFERENCE:END -->

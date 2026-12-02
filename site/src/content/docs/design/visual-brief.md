@@ -5,9 +5,13 @@ status: stable
 kind: reference
 updated: 2026-12-02
 code:
-  - packages/docloop/src/styles/fonts.css
-  - packages/docloop/src/styles/tokens.css
-  - packages/docloop/src/styles/components.css
+  - packages/docloop/src/styles/base.css
+  - packages/docloop/src/styles/kit.css
+  - packages/docloop/src/theme-contract.ts
+  - packages/docloop/themes/sketch/fonts.css
+  - packages/docloop/themes/sketch/tokens.css
+  - packages/docloop/themes/sketch/skin.css
+  - packages/docloop/themes/plain/tokens.css
 ---
 
 ## 1. 选定方向：手绘白板（Sketchnote / Excalidraw）

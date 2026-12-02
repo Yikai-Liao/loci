@@ -31,7 +31,12 @@ function docIdFromFilePath(filePath: string | undefined, fallbackId: string): st
 }
 
 function normalizeHref(href: string): string {
-  const clean = href.split(/[?#]/)[0].trim();
+  let clean = href.split(/[?#]/)[0].trim();
+  if (clean.endsWith('/index.html')) {
+    clean = clean.slice(0, -'/index.html'.length) || '/';
+  } else if (clean.endsWith('.html')) {
+    clean = clean.slice(0, -'.html'.length) || '/';
+  }
   if (!clean || clean === '/') return '/';
   const withLead = clean.startsWith('/') ? clean : `/${clean}`;
   return withLead.endsWith('/') ? withLead : `${withLead}/`;
@@ -39,6 +44,11 @@ function normalizeHref(href: string): string {
 
 function docIdFromHref(href: string, baseUrl = '/'): string {
   let clean = href.split(/[?#]/)[0];
+  if (clean.endsWith('/index.html')) {
+    clean = clean.slice(0, -'/index.html'.length) || '/';
+  } else if (clean.endsWith('.html')) {
+    clean = clean.slice(0, -'.html'.length) || '/';
+  }
   const base = baseUrl.replace(/^\/+|\/+$/g, '');
   if (base) {
     const prefix = `/${base}`;
@@ -143,6 +153,7 @@ export const onRequest = defineRouteMiddleware((context) => {
     status: currentDoc ? currentDoc.status : 'stable',
     mode: snapshot.mode,
     locale: route.lang,
+    baseUrl,
     dashboardRoute: snapshot.dashboardRoute,
     anchors: currentDoc ? currentDoc.anchors : [],
     threads: currentDoc ? currentDoc.threads : [],

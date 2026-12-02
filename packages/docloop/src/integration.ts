@@ -24,11 +24,13 @@ import {
   normalizeDocId,
   readDocFeedback,
 } from './feedback.js';
+import { resolveTheme, type ResolvedTheme } from './theme-contract.js';
 
 export interface DocloopPluginOptions {
   repo?: DocloopRepoConfig;
   dashboardRoute?: string;
   locale?: string;
+  theme?: 'sketch' | 'plain' | (string & {});
 }
 
 export type DocloopSnapshot = Awaited<ReturnType<typeof readSnapshot>>;
@@ -242,11 +244,15 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
         addRouteMiddleware,
         absolutePathToLang,
         command,
+        astroConfig: starlightAstroConfig,
       }) {
+        const pkgRoot = getPackageRoot();
+        const setupSiteRoot = fileURLToPath(starlightAstroConfig.root);
+        const resolvedTheme: ResolvedTheme = resolveTheme(setupSiteRoot, pkgRoot, options.theme);
+        const kitCssPath = path.join(pkgRoot, 'src/styles/kit.css');
+
         const customCss = [
-          'docloop/styles/fonts.css',
-          'docloop/styles/tokens.css',
-          'docloop/styles/components.css',
+          ...resolvedTheme.customCssEntries,
           ...(config.customCss ?? []),
         ];
         updateConfig({ customCss });
@@ -396,7 +402,11 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       configureServer(server) {
                         const feedbackDir = path.join(siteRoot, '.docloop/feedback');
                         const docsDir = path.join(siteRoot, 'src/content/docs');
-                        server.watcher.add([feedbackDir, docsDir]);
+                        const watchTargets = [feedbackDir, docsDir];
+                        if (!resolvedTheme.isBuiltin) {
+                          watchTargets.push(resolvedTheme.dir);
+                        }
+                        server.watcher.add(watchTargets);
                         const invalidate = (changedPath: string) => {
                           if (changedPath.startsWith(docsDir)) {
                             decisionHrefDirty = true;
@@ -422,8 +432,6 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
             },
 
             'astro:server:setup': ({ server }) => {
-              const pkgRoot = getPackageRoot();
-              const tokensPath = path.join(pkgRoot, 'src/styles/tokens.css');
               const siteRoot = path.resolve(server.config.root);
 
               server.middlewares.use(async (req, res, next) => {
@@ -433,7 +441,11 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                 const prefixedTokensPath = prefixBase('/docloop/tokens.css', cachedBaseUrl);
                 if (reqUrl.pathname === '/docloop/tokens.css' || reqUrl.pathname === prefixedTokensPath) {
                   try {
-                    const css = await fs.readFile(tokensPath, 'utf8');
+                    const tokensCss = await fs.readFile(resolvedTheme.tokensPath, 'utf8');
+                    const kitCss = fsSync.existsSync(kitCssPath)
+                      ? await fs.readFile(kitCssPath, 'utf8')
+                      : '';
+                    const css = kitCss ? `${tokensCss}\n${kitCss}` : tokensCss;
                     res.statusCode = 200;
                     res.setHeader('Content-Type', 'text/css; charset=utf-8');
                     res.setHeader('Cache-Control', 'no-cache');
@@ -545,12 +557,15 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
             },
 
             'astro:build:done': async ({ dir }) => {
-              const pkgRoot = getPackageRoot();
-              const tokensPath = path.join(pkgRoot, 'src/styles/tokens.css');
               const outTokensPath = path.join(fileURLToPath(dir), 'docloop/tokens.css');
-              if (fsSync.existsSync(tokensPath)) {
+              if (fsSync.existsSync(resolvedTheme.tokensPath)) {
+                const tokensCss = await fs.readFile(resolvedTheme.tokensPath, 'utf8');
+                const kitCss = fsSync.existsSync(kitCssPath)
+                  ? await fs.readFile(kitCssPath, 'utf8')
+                  : '';
+                const css = kitCss ? `${tokensCss}\n${kitCss}` : tokensCss;
                 await fs.mkdir(path.dirname(outTokensPath), { recursive: true });
-                await fs.copyFile(tokensPath, outTokensPath);
+                await fs.writeFile(outTokensPath, css, 'utf8');
               }
             },
           },

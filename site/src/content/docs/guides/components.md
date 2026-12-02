@@ -51,7 +51,9 @@ sidebar:
 
 **渲染效果：**
 
-<docloop-ask class="docloop-block docloop-ask" data-docloop="ask" data-ask-id="example-feedback-format" data-question="反馈存储采用哪种格式？" id="example-feedback-format"><header class="docloop-block__head docloop-ask__head"><span class="docloop-eyebrow">待拍板 · #example-feedback-format</span><p class="docloop-ask__question">反馈存储采用哪种格式？</p></header><div class="docloop-ask__body"><ul><li>(推荐) 每篇文档一个 append-only JSONL — 与正文解耦，Git diff 冲突极少</li><li>直接写回 Markdown 注释 — 易污染正文且并发修改冲突大</li></ul></div></docloop-ask>
+<div class="docloop-example-preview">
+<docloop-ask class="docloop-block docloop-ask" data-docloop="ask" data-ask-id="example-feedback-format" data-question="反馈存储采用哪种格式？" id="example-feedback-format"><header class="docloop-block__head docloop-ask__head"><span class="docloop-eyebrow">→ 需要拍板 · #example-feedback-format</span><p class="docloop-ask__question">反馈存储采用哪种格式？</p></header><div class="docloop-ask__body"><ul><li>(推荐) 每篇文档一个 append-only JSONL — 与正文解耦，Git diff 冲突极少</li><li>直接写回 Markdown 注释 — 易污染正文且并发修改冲突大</li></ul></div></docloop-ask>
+</div>
 
 ## `options`
 
@@ -175,12 +177,12 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
 
 **原始 Markdown：**
 
-```markdown
+````markdown
 ```mermaid
 flowchart LR
   Draft --> Aligned --> Stable
 ```
-```
+````
 
 **渲染效果：**
 

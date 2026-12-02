@@ -23,9 +23,24 @@ interface PageData {
   status: string;
   mode: 'dev' | 'static';
   locale: string;
+  baseUrl?: string;
   dashboardRoute: string;
   anchors: string[];
   threads: FeedbackThread[];
+}
+
+function feedbackEndpoint(baseUrl?: string): string {
+  const b = (baseUrl ?? '/').replace(/\/+$/, '');
+  return `${b}/__docloop/feedback`;
+}
+
+function formatThreadBodyText(t: FeedbackThread): string {
+  if (!t.choice) return t.text;
+  const trimmed = (t.text ?? '').trim();
+  if (!trimmed || trimmed === t.choice || trimmed === `选择：${t.choice}`) {
+    return `[${t.choice}]`;
+  }
+  return `[${t.choice}] ${trimmed}`;
 }
 
 const RECOMMENDED_RE = /^\((?:推荐|recommended)\)\s*/i;
@@ -135,8 +150,9 @@ class FeedbackStore {
   async refresh(): Promise<void> {
     if (this.pageData.mode !== 'dev' || !this.pageData.docId) return;
     try {
+      const endpoint = feedbackEndpoint(this.pageData.baseUrl);
       const res = await fetch(
-        `/__docloop/feedback?doc=${encodeURIComponent(this.pageData.docId)}`,
+        `${endpoint}?doc=${encodeURIComponent(this.pageData.docId)}`,
       );
       if (!res.ok) return;
       const body = (await res.json()) as { threads?: FeedbackThread[] };
@@ -156,7 +172,7 @@ class FeedbackStore {
     quote?: string;
   }): Promise<boolean> {
     if (this.pageData.mode !== 'dev' || !this.pageData.docId) return false;
-    const res = await fetch('/__docloop/feedback', {
+    const res = await fetch(feedbackEndpoint(this.pageData.baseUrl), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -247,7 +263,9 @@ async function copyText(text: string, button: HTMLButtonElement, copiedLabel: st
   }
 
   const host = button.parentElement ?? button;
-  const existingFallback = host.parentElement?.querySelector('.docloop-copy-fallback');
+  const inDrawerFoot = host.classList.contains('docloop-panel-drawer__foot');
+  const scope = inDrawerFoot ? host : host.parentElement;
+  const existingFallback = scope?.querySelector('.docloop-copy-fallback');
 
   if (copied) {
     existingFallback?.remove();
@@ -274,7 +292,11 @@ async function copyText(text: string, button: HTMLButtonElement, copiedLabel: st
       box.rows = 5;
       box.addEventListener('focus', () => box.select());
       wrap.append(hint, box);
-      host.insertAdjacentElement('afterend', wrap);
+      if (inDrawerFoot) {
+        button.insertAdjacentElement('afterend', wrap);
+      } else {
+        host.insertAdjacentElement('afterend', wrap);
+      }
       return wrap;
     })();
 
@@ -333,7 +355,7 @@ function renderThreadNodes(
 
     const p = document.createElement('p');
     p.className = 'docloop-thread__text';
-    p.textContent = t.choice ? `[${t.choice}] ${t.text}` : t.text;
+    p.textContent = formatThreadBodyText(t);
     item.appendChild(p);
 
     if (t.resolution) {
@@ -441,7 +463,7 @@ class DocloopAskElement extends HTMLElement {
             anchor: askId,
             kind: 'answer',
             choice: selected.value,
-            text: note.value.trim() || selected.value,
+            text: note.value.trim(),
           });
           note.value = '';
           statusMsg.textContent = '';
@@ -629,12 +651,14 @@ class DocloopMermaidElement extends HTMLElement {
     const stickyYellow = tok('--dl-sticky-yellow', isDark ? '#3d3920' : '#fef9c3');
     const stickyMint = tok('--dl-sticky-mint', isDark ? '#1f3a2c' : '#dcfce7');
     const handFont = tok('--dl-font-hand', "'LXGW WenKai Screen', 'Kaiti SC', sans-serif");
+    const rawLook = tok('--dl-mermaid-look', 'handDrawn');
+    const look = rawLook === 'classic' ? 'classic' : 'handDrawn';
 
     try {
       const { default: mermaid } = await import('mermaid');
       mermaid.initialize({
         startOnLoad: false,
-        look: 'handDrawn',
+        look,
         handDrawnSeed: 42,
         theme: 'base',
         themeVariables: {
@@ -937,6 +961,14 @@ function attachReviewPanel(store: FeedbackStore): void {
     drawer.hidden = !drawer.hidden;
   });
 
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape' && !drawer.hidden) {
+      drawer.hidden = true;
+      fab.focus();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
   const renderPanel = () => {
     const pending = store.threads.filter((t) => t.status === 'open');
     fab.dataset.pending = String(pending.length > 0);
@@ -967,6 +999,11 @@ function attachReviewPanel(store: FeedbackStore): void {
       const anchorLink = document.createElement('a');
       anchorLink.href = `#${encodeURIComponent(t.anchor)}`;
       anchorLink.textContent = `#${t.anchor}`;
+      anchorLink.addEventListener('click', () => {
+        if (window.innerWidth <= 720) {
+          drawer.hidden = true;
+        }
+      });
       meta.appendChild(anchorLink);
 
       const statusBadge = document.createElement('span');
@@ -990,7 +1027,7 @@ function attachReviewPanel(store: FeedbackStore): void {
       }
       const p = document.createElement('p');
       p.className = 'docloop-thread__text';
-      p.textContent = t.choice ? `[${t.choice}] ${t.text}` : t.text;
+      p.textContent = formatThreadBodyText(t);
       card.appendChild(p);
       if (t.resolution) {
         const res = document.createElement('p');

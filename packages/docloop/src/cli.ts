@@ -14,6 +14,7 @@ import {
 import { findRepoRoot, loadProject, resolveSiteRoot } from './project.js';
 import { checkProject } from './check.js';
 import { promoteDoc } from './promote.js';
+import { BUILTIN_THEMES, isBuiltinTheme } from './theme-contract.js';
 
 function getPackageRoot(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -73,6 +74,8 @@ function printHelp(): void {
   docloop resolve <feedback-id> [--note "..."]   标记某条反馈为已处理（追加 resolve 事件）
   docloop check [--json]                         检查指令完整性、legacy 遗留与草稿寿命
   docloop promote <doc-id> --to <dir/slug>       门禁通过后将草稿归档为稳定文档
+  docloop theme init [--from sketch|plain] [--dir docloop-theme] [--site <dir>]
+                                                 复制内置主题作为自定义主题起点
 `);
 }
 
@@ -209,7 +212,7 @@ async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Pr
     console.log(`\n请手动按如下方式接入 docloop：`);
     console.log(`\n1) astro.config.mjs:`);
     console.log(`   import docloop from 'docloop';`);
-    console.log(`   // 在 starlight({ plugins: [docloop()], ... }) 中注册插件`);
+    console.log(`   // 在 starlight({ plugins: [docloop({ theme: 'sketch' })], ... }) 中注册插件（可选 theme: 'sketch' | 'plain' | './docloop-theme'）`);
     console.log(`\n2) src/content.config.ts:`);
     console.log(`   import { docloopSchema } from 'docloop/schema';`);
     console.log(`   // schema: docsSchema({ extend: docloopSchema })`);
@@ -493,6 +496,86 @@ async function cmdPromote(
   }
 }
 
+async function cmdTheme(
+  positionals: string[],
+  flags: Record<string, string | boolean>,
+  cwd: string,
+): Promise<number> {
+  const sub = positionals[0];
+  if (sub !== 'init') {
+    console.error(
+      '错误：仅支持 `docloop theme init [--from sketch|plain] [--dir docloop-theme] [--site <dir>]`',
+    );
+    return 1;
+  }
+
+  const from = getStringFlag(flags, 'from') ?? 'sketch';
+  if (!isBuiltinTheme(from)) {
+    console.error(`错误：未知内置主题 "${from}"，可选值：${BUILTIN_THEMES.join(', ')}`);
+    return 1;
+  }
+
+  const dirFlag = getStringFlag(flags, 'dir') ?? 'docloop-theme';
+  if (dirFlag.includes('\0')) {
+    console.error('错误：--dir 包含非法字符。');
+    return 1;
+  }
+
+  const siteFlag = getStringFlag(flags, 'site');
+  const siteRoot = await resolveSiteRoot(siteFlag, cwd);
+  const targetDir = path.resolve(siteRoot, dirFlag);
+
+  const pkgRoot = getPackageRoot();
+  const srcThemeDir = path.join(pkgRoot, 'themes', from);
+  const relFiles = await listRelativeFiles(srcThemeDir);
+
+  const plannedWrites: Array<{ dest: string; content: string }> = [];
+  const conflicts: string[] = [];
+
+  for (const rel of relFiles) {
+    const dest = path.join(targetDir, rel);
+    if (await exists(dest)) {
+      conflicts.push(rel);
+    }
+    let content: string;
+    if (from === 'sketch' && rel === 'fonts.css') {
+      content =
+        '/* Re-exports built-in sketch fonts; replace or remove to use your own typography. */\n' +
+        "@import 'docloop/themes/sketch/fonts.css';\n";
+    } else {
+      content = await fs.readFile(path.join(srcThemeDir, rel), 'utf8');
+    }
+    plannedWrites.push({ dest, content });
+  }
+
+  if (conflicts.length > 0) {
+    console.error(
+      `错误：目标目录 ${targetDir} 已存在同名主题文件（${conflicts.join(', ')}），已中止操作以避免覆盖。请删除冲突文件或通过 --dir 指定新目录。`,
+    );
+    return 1;
+  }
+
+  await fs.mkdir(targetDir, { recursive: true });
+  for (const item of plannedWrites) {
+    await assertSafePathWithinRoot(targetDir, item.dest);
+    await writeExclusiveFile(item.dest, item.content);
+  }
+
+  const relFromSite = path.relative(siteRoot, targetDir).replace(/\\/g, '/');
+  const themeConfigValue =
+    relFromSite && !relFromSite.startsWith('..') && !path.isAbsolute(relFromSite)
+      ? `./${relFromSite.replace(/^\.\//, '')}`
+      : targetDir;
+
+  console.log(`✓ 已基于 "${from}" 主题生成自定义主题目录：${targetDir}`);
+  for (const rel of relFiles) {
+    console.log(`  - ${path.join(targetDir, rel)}`);
+  }
+  console.log(`\n请在 astro.config.mjs 中配置：`);
+  console.log(`  docloop({ theme: '${themeConfigValue}' })`);
+  return 0;
+}
+
 export async function runCli(argv: string[], cwd = process.cwd()): Promise<number> {
   const { command, positionals, flags } = parseArgs(argv);
   if (!command || flags.help) {
@@ -513,6 +596,8 @@ export async function runCli(argv: string[], cwd = process.cwd()): Promise<numbe
       return cmdCheck(flags, cwd);
     case 'promote':
       return cmdPromote(positionals, flags, cwd);
+    case 'theme':
+      return cmdTheme(positionals, flags, cwd);
     default:
       console.error(`未知命令：${command}`);
       printHelp();

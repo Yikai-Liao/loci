@@ -3,6 +3,7 @@ import path from 'node:path';
 import { glob } from 'tinyglobby';
 import type { LoadedDoc, LoadedProject } from './project.js';
 import { DIRECTIVE_BY_NAME } from './vocabulary.js';
+import { detectCustomThemeDir, validateThemeDirectory } from './theme-contract.js';
 
 export type CheckSeverity = 'error' | 'warning';
 
@@ -522,6 +523,48 @@ export async function checkProject(
         doc: orphan.docId,
         message: `存在未关联文档的待处理反馈日志（.docloop/feedback/${orphan.docId}.jsonl，${orphan.feedback.pending.length} 条）。`,
       });
+    }
+  }
+
+  // Custom theme directory contract validation (warnings only)
+  const customThemeDir = await detectCustomThemeDir(project.siteRoot);
+  if (customThemeDir) {
+    const themeRes = await validateThemeDirectory(customThemeDir);
+    const relThemeDir = (path.relative(project.siteRoot, customThemeDir) || '.').replace(/\\/g, '/');
+    if (!themeRes.exists) {
+      issues.push({
+        severity: 'warning',
+        rule: 'theme/missing-tokens',
+        doc: relThemeDir,
+        message: `自定义主题目录 "${relThemeDir}" 缺少 tokens.css，插件加载主题时将会报错。`,
+      });
+    } else {
+      const tokensRel = `${relThemeDir}/tokens.css`;
+      if (themeRes.hasImport) {
+        issues.push({
+          severity: 'warning',
+          rule: 'theme/tokens-import-forbidden',
+          doc: tokensRel,
+          message: `自定义主题 tokens.css 中禁止使用 @import（会影响 /docloop/tokens.css 独立输出）；请把字体 @import 放在 fonts.css 中。`,
+        });
+      }
+      const missingModes = new Map<string, ('light' | 'dark')[]>();
+      for (const tok of themeRes.missingLight) {
+        missingModes.set(tok, ['light']);
+      }
+      for (const tok of themeRes.missingDark) {
+        const modes = missingModes.get(tok);
+        if (modes) modes.push('dark');
+        else missingModes.set(tok, ['dark']);
+      }
+      for (const [tok, modes] of missingModes.entries()) {
+        issues.push({
+          severity: 'warning',
+          rule: 'theme/missing-token',
+          doc: tokensRel,
+          message: `自定义主题 tokens.css 在 ${modes.join(' / ')} 区块中缺少契约变量 ${tok}。`,
+        });
+      }
     }
   }
 

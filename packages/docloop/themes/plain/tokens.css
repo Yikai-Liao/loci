@@ -1,0 +1,212 @@
+/* docloop built-in theme: plain — inherits Starlight shell, colors & typography without extra fonts or decorations */
+:root {
+  --dl-font-hand: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+  --dl-font-serif: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+  --dl-font-sans: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+  --dl-font-mono: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+
+  --dl-paper: var(--sl-color-bg, #ffffff);
+  --dl-dot: transparent;
+  --dl-ink: var(--sl-color-text, #1f2937);
+  --dl-ink-soft: var(--sl-color-gray-3, #4b5563);
+  --dl-ink-muted: var(--dl-ink-soft);
+  --dl-ink-subtle: var(--sl-color-gray-4, #6b7280);
+
+  --dl-pen-blue: var(--sl-color-text-accent, #2563eb);
+  --dl-pen-red: var(--sl-color-red, #b91c1c);
+  --dl-pen-green: var(--sl-color-green, #15803d);
+  --dl-highlighter: var(--sl-color-accent-low, rgba(37, 99, 235, 0.12));
+  --dl-sticky-yellow: var(--sl-color-gray-6, #f8fafc);
+  --dl-sticky-mint: var(--sl-color-green-low, #ecfdf5);
+  --dl-tape-bg: transparent;
+  --dl-tape-border: transparent;
+
+  --dl-bg: var(--sl-color-bg, #ffffff);
+  --dl-surface: var(--sl-color-gray-7, #ffffff);
+  --dl-surface-muted: var(--sl-color-gray-6, #f3f4f6);
+  --dl-surface-raised: var(--sl-color-gray-7, #ffffff);
+  --dl-border: var(--sl-color-hairline, #e5e7eb);
+  --dl-border-strong: var(--sl-color-hairline-shade, #9ca3af);
+
+  --dl-accent: var(--sl-color-text-accent, #2563eb);
+  --dl-accent-hover: var(--sl-color-accent-high, #1d4ed8);
+  --dl-accent-ink: var(--sl-color-text-invert, #ffffff);
+  --dl-accent-soft: var(--sl-color-accent-low, rgba(37, 99, 235, 0.10));
+  --dl-info: var(--sl-color-blue, #1d4ed8);
+  --dl-info-soft: var(--sl-color-blue-low, rgba(29, 78, 216, 0.10));
+  --dl-success: var(--sl-color-green, #15803d);
+  --dl-success-soft: var(--sl-color-green-low, rgba(21, 128, 61, 0.10));
+  --dl-warn: var(--sl-color-orange, #b45309);
+  --dl-warn-soft: var(--sl-color-orange-low, rgba(180, 83, 9, 0.10));
+  --dl-danger: var(--sl-color-red, #b91c1c);
+  --dl-danger-soft: var(--sl-color-red-low, rgba(185, 28, 28, 0.08));
+
+  --dl-radius: 6px;
+  --dl-radius-sm: 4px;
+  --dl-radius-box: 6px;
+  --dl-radius-card: 6px;
+  --dl-radius-ask: 6px;
+  --dl-radius-pill: 999px;
+  --dl-radius-sticky: 6px;
+
+  --dl-tilt: 0deg;
+  --dl-tilt-sticky: 0deg;
+  --dl-tilt-sticky-alt: 0deg;
+  --dl-tilt-sticky-resolved: 0deg;
+  --dl-tilt-stamp: 0deg;
+
+  --dl-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --dl-shadow-sm: none;
+  --dl-shadow-offset: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --dl-shadow-ask: 0 1px 3px rgba(0, 0, 0, 0.06);
+  --dl-shadow-chosen: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --dl-shadow-sticky: 0 1px 2px rgba(0, 0, 0, 0.05);
+
+  --dl-border-width: 1px;
+  --dl-embed-border-style: solid;
+  --dl-embed-border-color: var(--dl-border);
+  --dl-embed-bg: var(--dl-surface);
+  --dl-mermaid-look: classic;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --dl-font-hand: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+    --dl-font-serif: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+    --dl-font-sans: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+    --dl-font-mono: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+
+    --dl-paper: var(--sl-color-bg, #18181b);
+    --dl-dot: transparent;
+    --dl-ink: var(--sl-color-text, #f4f4f5);
+    --dl-ink-soft: var(--sl-color-gray-3, #a1a1aa);
+    --dl-ink-muted: var(--dl-ink-soft);
+    --dl-ink-subtle: var(--sl-color-gray-4, #71717a);
+
+    --dl-pen-blue: var(--sl-color-text-accent, #93c5fd);
+    --dl-pen-red: var(--sl-color-red-high, #fca5a5);
+    --dl-pen-green: var(--sl-color-green-high, #86efac);
+    --dl-highlighter: var(--sl-color-accent-low, rgba(96, 165, 250, 0.18));
+    --dl-sticky-yellow: var(--sl-color-gray-6, #27272a);
+    --dl-sticky-mint: var(--sl-color-green-low, #14281d);
+    --dl-tape-bg: transparent;
+    --dl-tape-border: transparent;
+
+    --dl-bg: var(--sl-color-bg, #18181b);
+    --dl-surface: var(--sl-color-gray-7, #18181b);
+    --dl-surface-muted: var(--sl-color-gray-6, #27272a);
+    --dl-surface-raised: var(--sl-color-gray-6, #27272a);
+    --dl-border: var(--sl-color-hairline, #3f3f46);
+    --dl-border-strong: var(--sl-color-hairline-shade, #52525b);
+
+    --dl-accent: var(--sl-color-text-accent, #93c5fd);
+    --dl-accent-hover: var(--sl-color-accent-high, #bfdbfe);
+    --dl-accent-ink: var(--sl-color-text-invert, #111827);
+    --dl-accent-soft: var(--sl-color-accent-low, rgba(96, 165, 250, 0.16));
+    --dl-info: var(--sl-color-blue-high, #93c5fd);
+    --dl-info-soft: var(--sl-color-blue-low, rgba(96, 165, 250, 0.16));
+    --dl-success: var(--sl-color-green-high, #86efac);
+    --dl-success-soft: var(--sl-color-green-low, rgba(74, 222, 128, 0.14));
+    --dl-warn: var(--sl-color-orange-high, #fcd34d);
+    --dl-warn-soft: var(--sl-color-orange-low, rgba(251, 191, 36, 0.14));
+    --dl-danger: var(--sl-color-red-high, #fca5a5);
+    --dl-danger-soft: var(--sl-color-red-low, rgba(248, 113, 113, 0.12));
+
+    --dl-radius: 6px;
+    --dl-radius-sm: 4px;
+    --dl-radius-box: 6px;
+    --dl-radius-card: 6px;
+    --dl-radius-ask: 6px;
+    --dl-radius-pill: 999px;
+    --dl-radius-sticky: 6px;
+
+    --dl-tilt: 0deg;
+    --dl-tilt-sticky: 0deg;
+    --dl-tilt-sticky-alt: 0deg;
+    --dl-tilt-sticky-resolved: 0deg;
+    --dl-tilt-stamp: 0deg;
+
+    --dl-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    --dl-shadow-sm: none;
+    --dl-shadow-offset: 0 1px 3px rgba(0, 0, 0, 0.3);
+    --dl-shadow-ask: 0 1px 3px rgba(0, 0, 0, 0.3);
+    --dl-shadow-chosen: 0 1px 3px rgba(0, 0, 0, 0.3);
+    --dl-shadow-sticky: 0 1px 3px rgba(0, 0, 0, 0.3);
+
+    --dl-border-width: 1px;
+    --dl-embed-border-style: solid;
+    --dl-embed-border-color: var(--dl-border);
+    --dl-embed-bg: var(--dl-surface);
+    --dl-mermaid-look: classic;
+  }
+}
+
+:root[data-theme='dark'] {
+  --dl-font-hand: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+  --dl-font-serif: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+  --dl-font-sans: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+  --dl-font-mono: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+
+  --dl-paper: var(--sl-color-bg, #18181b);
+  --dl-dot: transparent;
+  --dl-ink: var(--sl-color-text, #f4f4f5);
+  --dl-ink-soft: var(--sl-color-gray-3, #a1a1aa);
+  --dl-ink-muted: var(--dl-ink-soft);
+  --dl-ink-subtle: var(--sl-color-gray-4, #71717a);
+
+  --dl-pen-blue: var(--sl-color-text-accent, #93c5fd);
+  --dl-pen-red: var(--sl-color-red-high, #fca5a5);
+  --dl-pen-green: var(--sl-color-green-high, #86efac);
+  --dl-highlighter: var(--sl-color-accent-low, rgba(96, 165, 250, 0.18));
+  --dl-sticky-yellow: var(--sl-color-gray-6, #27272a);
+  --dl-sticky-mint: var(--sl-color-green-low, #14281d);
+  --dl-tape-bg: transparent;
+  --dl-tape-border: transparent;
+
+  --dl-bg: var(--sl-color-bg, #18181b);
+  --dl-surface: var(--sl-color-gray-7, #18181b);
+  --dl-surface-muted: var(--sl-color-gray-6, #27272a);
+  --dl-surface-raised: var(--sl-color-gray-6, #27272a);
+  --dl-border: var(--sl-color-hairline, #3f3f46);
+  --dl-border-strong: var(--sl-color-hairline-shade, #52525b);
+
+  --dl-accent: var(--sl-color-text-accent, #93c5fd);
+  --dl-accent-hover: var(--sl-color-accent-high, #bfdbfe);
+  --dl-accent-ink: var(--sl-color-text-invert, #111827);
+  --dl-accent-soft: var(--sl-color-accent-low, rgba(96, 165, 250, 0.16));
+  --dl-info: var(--sl-color-blue-high, #93c5fd);
+  --dl-info-soft: var(--sl-color-blue-low, rgba(96, 165, 250, 0.16));
+  --dl-success: var(--sl-color-green-high, #86efac);
+  --dl-success-soft: var(--sl-color-green-low, rgba(74, 222, 128, 0.14));
+  --dl-warn: var(--sl-color-orange-high, #fcd34d);
+  --dl-warn-soft: var(--sl-color-orange-low, rgba(251, 191, 36, 0.14));
+  --dl-danger: var(--sl-color-red-high, #fca5a5);
+  --dl-danger-soft: var(--sl-color-red-low, rgba(248, 113, 113, 0.12));
+
+  --dl-radius: 6px;
+  --dl-radius-sm: 4px;
+  --dl-radius-box: 6px;
+  --dl-radius-card: 6px;
+  --dl-radius-ask: 6px;
+  --dl-radius-pill: 999px;
+  --dl-radius-sticky: 6px;
+
+  --dl-tilt: 0deg;
+  --dl-tilt-sticky: 0deg;
+  --dl-tilt-sticky-alt: 0deg;
+  --dl-tilt-sticky-resolved: 0deg;
+  --dl-tilt-stamp: 0deg;
+
+  --dl-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --dl-shadow-sm: none;
+  --dl-shadow-offset: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --dl-shadow-ask: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --dl-shadow-chosen: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --dl-shadow-sticky: 0 1px 3px rgba(0, 0, 0, 0.3);
+
+  --dl-border-width: 1px;
+  --dl-embed-border-style: solid;
+  --dl-embed-border-color: var(--dl-border);
+  --dl-embed-bg: var(--dl-surface);
+  --dl-mermaid-look: classic;
+}

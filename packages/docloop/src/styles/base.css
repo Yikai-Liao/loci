@@ -1,159 +1,46 @@
-/* docloop Sketchnote / Whiteboard components & Starlight shell theme */
+/* docloop structural base styles — layout, behavior, responsive & a11y only.
+ * Contains NO hardcoded colors and NO decorative rotations or wobble shapes;
+ * all visual values are driven by --dl-* tokens defined in the active theme's tokens.css.
+ */
 
-html,
-body {
-  font-family: var(--dl-font-hand);
-  color: var(--dl-ink);
-}
-
-body {
-  background-color: var(--dl-paper);
-  background-image: radial-gradient(var(--dl-dot) 1.1px, transparent 1.1px);
-  background-size: 22px 22px;
-  overflow-x: hidden;
-}
-
-.page {
-  background: transparent;
-}
-
-/* Slim sketched top bar */
-header.header {
+/* Banner & triggers */
+.sl-banner {
   background: var(--dl-surface-muted) !important;
-  backdrop-filter: blur(6px);
-  border-bottom: 1.5px dashed var(--dl-border) !important;
-}
-
-.site-title {
-  position: relative;
-  font-family: var(--dl-font-hand);
-  font-weight: 700;
   color: var(--dl-ink) !important;
-  padding-bottom: 4px;
-}
-
-.site-title::after {
-  content: '';
-  position: absolute;
-  left: -2px;
-  right: -2px;
-  bottom: 0;
-  height: 7px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' fill='none' preserveAspectRatio='none'%3E%3Cpath d='M2 5 Q 48 1 98 5' stroke='%23DC2626' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
-  pointer-events: none;
-}
-
-site-search button[data-open-modal] {
-  background: var(--dl-surface) !important;
-  border: 1.5px dashed var(--dl-border) !important;
-  border-radius: var(--dl-wobble-pill) !important;
+  border-bottom: 1.5px solid var(--dl-accent);
   box-shadow: none !important;
+  font-size: 0.9rem;
+  text-align: left !important;
+  padding-inline: 1.5rem !important;
 }
 
-/* Seamless dotted paper across left sidebar + dashed separator (no solid slab) */
-@media (min-width: 50rem) {
-  .sidebar-pane {
-    background-color: transparent !important;
-    border-inline-end: 1.5px dashed var(--dl-border) !important;
-  }
-}
-
-@media (max-width: 49.999rem) {
-  .sidebar-pane {
-    background-color: var(--dl-paper) !important;
-    background-image: radial-gradient(var(--dl-dot) 1.1px, transparent 1.1px) !important;
-    background-size: 22px 22px !important;
-    border-bottom: 1.5px dashed var(--dl-border) !important;
-  }
-}
-
-/* Current sidebar page = yellow highlighter underline + bold (never a solid slab) */
-.sidebar-content a[aria-current='page'],
-.sidebar-content a[aria-current='page']:hover,
-.sidebar-content a[aria-current='page']:focus-visible {
-  background: linear-gradient(180deg, transparent 58%, var(--dl-highlighter) 58%) !important;
-  color: var(--dl-ink) !important;
-  font-weight: 700 !important;
-  border-radius: 2px;
-}
-
-.sidebar-content a:hover {
-  color: var(--dl-pen-blue) !important;
-}
-
-.sidebar-content .sl-badge {
-  background: transparent !important;
-  border: 1.4px solid currentColor !important;
-  border-radius: var(--dl-wobble-pill) !important;
-  font-family: var(--dl-font-hand);
-  font-size: 0.7rem;
+.sl-banner a {
+  color: var(--dl-accent) !important;
   font-weight: 700;
-  padding: 0.05rem 0.45rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-.sidebar-content .sl-badge.caution { color: var(--dl-pen-red) !important; }
-.sidebar-content .sl-badge.tip { color: var(--dl-pen-green) !important; }
-.sidebar-content .sl-badge.note { color: var(--dl-ink-soft) !important; }
-
-/* Right TOC */
-.right-sidebar {
-  border-inline-start: 0 !important;
+.sl-banner code {
+  font-family: var(--dl-font-mono);
+  font-size: 0.85em;
+  padding: 1px 6px;
+  border-radius: var(--dl-radius-sm);
 }
 
-.right-sidebar-panel {
-  border-inline-start: 1.5px dashed var(--dl-border);
-}
-
-starlight-toc a[aria-current='true'] {
-  color: var(--dl-pen-blue) !important;
-  font-weight: 700 !important;
-  background: transparent !important;
-  border-inline-start-color: var(--dl-pen-blue) !important;
-}
-
-/* Hand-drawn headings, links, inline code, and highlighter marks */
-h1#_top,
-.sl-markdown-content h1,
-.sl-markdown-content h2,
-.sl-markdown-content h3,
-.sl-markdown-content h4 {
-  font-family: var(--dl-font-hand);
-  letter-spacing: -0.01em;
-}
-
-h1#_top,
-.sl-markdown-content h1 {
-  display: inline-block;
-  padding-bottom: 14px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 520 14' fill='none' preserveAspectRatio='none'%3E%3Cpath d='M3 7 C 120 2 280 11 514 5' stroke='%232563EB' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M8 12 C 160 8 320 13 460 10' stroke='%23DC2626' stroke-width='1.5' stroke-linecap='round' opacity='0.78'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: 0 100%;
-  background-size: min(100%, 520px) 13px;
-}
-
-.sl-markdown-content h2 {
-  display: inline-block;
-  border-bottom: 0;
-  padding-bottom: 9px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 9' fill='none' preserveAspectRatio='none'%3E%3Cpath d='M2 5 Q 80 2 160 5 T 318 4' stroke='%232563EB' stroke-width='2' stroke-linecap='round' opacity='0.78'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: 0 100%;
-  background-size: 100% 8px;
-}
-
-:root[data-theme='dark'] .site-title::after {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' fill='none' preserveAspectRatio='none'%3E%3Cpath d='M2 5 Q 48 1 98 5' stroke='%23F87171' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
-}
-
-:root[data-theme='dark'] h1#_top,
-:root[data-theme='dark'] .sl-markdown-content h1 {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 520 14' fill='none' preserveAspectRatio='none'%3E%3Cpath d='M3 7 C 120 2 280 11 514 5' stroke='%2360A5FA' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M8 12 C 160 8 320 13 460 10' stroke='%23F87171' stroke-width='1.5' stroke-linecap='round' opacity='0.82'/%3E%3C/svg%3E");
-}
-
-:root[data-theme='dark'] .sl-markdown-content h2 {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 9' fill='none' preserveAspectRatio='none'%3E%3Cpath d='M2 5 Q 80 2 160 5 T 318 4' stroke='%2360A5FA' stroke-width='2' stroke-linecap='round' opacity='0.82'/%3E%3C/svg%3E");
+.docloop-banner-trigger {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.5rem;
+  padding: 0.14rem 0.65rem;
+  border: 1.5px solid var(--dl-accent);
+  border-radius: var(--dl-radius-pill);
+  background: var(--dl-surface);
+  color: var(--dl-accent);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .sl-heading-wrapper {
@@ -163,111 +50,15 @@ h1#_top,
   gap: 0.4rem 0.6rem;
 }
 
-.sl-markdown-content a {
-  color: var(--dl-pen-blue);
-  text-underline-offset: 3px;
-}
-
-.sl-markdown-content a:hover {
-  text-decoration: underline wavy;
-}
-
-.sl-markdown-content :not(pre) > code,
-.docloop-block :not(pre) > code,
-.sl-banner code {
-  font-family: var(--dl-font-mono);
-  font-size: 0.85em;
-  padding: 1px 6px;
-  border: 0;
-  border-bottom: 1.5px solid rgba(37, 99, 235, 0.45);
-  background: rgba(37, 99, 235, 0.065);
-  border-radius: 3px;
-}
-
-:root[data-theme='dark'] .sl-markdown-content :not(pre) > code,
-:root[data-theme='dark'] .docloop-block :not(pre) > code,
-:root[data-theme='dark'] .sl-banner code {
-  border-bottom-color: rgba(96, 165, 250, 0.55);
-  background: rgba(96, 165, 250, 0.13);
-}
-
-.sl-markdown-content mark,
-.docloop-block mark {
-  background: linear-gradient(100deg, transparent 0%, var(--dl-highlighter) 3%, var(--dl-highlighter) 97%, transparent 100%);
-  color: inherit;
-  padding: 0 4px;
-  border-radius: 4px;
-}
-
 main {
   padding-bottom: 4.5rem;
-}
-
-/* Starlight asides, cards & pagination restyled as sketch elements */
-.starlight-aside {
-  background: var(--dl-surface) !important;
-  border: 1.5px dashed var(--dl-border-strong) !important;
-  border-inline-start: 4px solid var(--sl-color-asides-border) !important;
-  border-radius: var(--dl-wobble-box) !important;
-  box-shadow: none !important;
-}
-
-.sl-markdown-content .card {
-  background: var(--dl-surface) !important;
-  border: 2px solid var(--dl-border-strong) !important;
-  border-radius: var(--dl-wobble-card) !important;
-  box-shadow: var(--dl-shadow) !important;
-}
-
-.pagination-links a {
-  background: var(--dl-surface) !important;
-  border: 1.5px dashed var(--dl-border-strong) !important;
-  border-radius: var(--dl-wobble-box) !important;
-  box-shadow: none !important;
-}
-
-.pagination-links a:hover {
-  border-color: var(--dl-pen-blue) !important;
-}
-
-/* Draft banner — sticky strip */
-.sl-banner {
-  background: var(--dl-sticky-yellow) !important;
-  color: var(--dl-ink) !important;
-  border-bottom: 1.5px dashed var(--dl-pen-red);
-  box-shadow: none !important;
-  font-size: 0.9rem;
-  text-align: left !important;
-  padding-inline: 1.5rem !important;
-}
-
-.sl-banner a {
-  color: var(--dl-pen-red) !important;
-  font-weight: 700;
-  text-decoration: underline wavy;
-  text-underline-offset: 2px;
-}
-
-.docloop-banner-trigger {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 0.5rem;
-  padding: 0.14rem 0.65rem;
-  border: 1.6px solid var(--dl-pen-red);
-  border-radius: var(--dl-wobble-pill);
-  background: var(--dl-surface);
-  color: var(--dl-pen-red);
-  font-family: var(--dl-font-hand);
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 /* Shared directive container baseline */
 .docloop-block {
   margin: 1.65rem 0;
   color: var(--dl-ink);
-  font-family: var(--dl-font-hand);
+  font-family: var(--dl-font-sans);
 }
 
 .docloop-block__head {
@@ -277,7 +68,7 @@ main {
   gap: 0.5rem;
   padding-bottom: 0.45rem;
   margin-bottom: 0.65rem;
-  border-bottom: 1.5px dashed var(--dl-border);
+  border-bottom: 1px solid var(--dl-border);
 }
 
 .docloop-eyebrow {
@@ -289,47 +80,21 @@ main {
   white-space: nowrap;
 }
 
-/* 1. TL;DR — Pinned index card */
+/* 1. TL;DR */
 .docloop-tldr {
   position: relative;
-  padding: 1.25rem 1.4rem 1.1rem;
-  margin: 1.4rem 0 2.1rem;
-  border: 2px solid var(--dl-border-strong);
-  border-radius: var(--dl-wobble-card);
+  padding: 1.15rem 1.35rem 1.05rem;
+  margin: 1.4rem 0 2rem;
+  border: var(--dl-border-width, 1px) solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-card, var(--dl-radius));
   background: var(--dl-surface);
-  transform: rotate(-0.35deg);
-  box-shadow: var(--dl-shadow);
+  transform: rotate(var(--dl-tilt, 0deg));
+  box-shadow: var(--dl-shadow-offset, var(--dl-shadow));
   overflow: visible;
 }
 
-.docloop-tldr::before {
-  content: '';
-  position: absolute;
-  top: -10px;
-  left: 26px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--dl-pen-red);
-  border: 2px solid var(--dl-border-strong);
-  box-shadow: 0 2px 0 rgba(31, 41, 55, 0.25);
-  z-index: 2;
-}
-
-.docloop-tldr::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 32px;
-  width: 2px;
-  height: 10px;
-  background: var(--dl-border-strong);
-  border-radius: 1px;
-  z-index: 1;
-}
-
 .docloop-tldr__head .docloop-eyebrow {
-  color: var(--dl-pen-red);
+  color: var(--dl-danger);
   font-weight: 700;
 }
 
@@ -340,35 +105,29 @@ main {
 
 .docloop-tldr__body {
   font-size: 0.98rem;
-  line-height: 1.78;
-}
-
-.docloop-tldr__body a {
-  color: var(--dl-pen-red);
-  font-weight: 700;
-  text-decoration: underline wavy;
+  line-height: 1.75;
 }
 
 .docloop-tldr__body > :first-child { margin-top: 0; }
 .docloop-tldr__body > :last-child { margin-bottom: 0; }
 
-/* 2. Ask — Red-pen wobbly box with pointer */
+/* 2. Ask */
 docloop-ask.docloop-ask {
   display: block;
   padding: 1.2rem 1.35rem;
-  border: 2.2px solid var(--dl-pen-red);
-  border-radius: var(--dl-wobble-ask);
+  border: var(--dl-border-width, 1px) solid var(--dl-danger);
+  border-radius: var(--dl-radius-ask, var(--dl-radius));
   background: var(--dl-surface);
-  box-shadow: 4px 4px 0 rgba(220, 38, 38, 0.14);
+  box-shadow: var(--dl-shadow-ask, var(--dl-shadow));
 }
 
 .docloop-ask__head {
-  border-bottom-color: rgba(220, 38, 38, 0.28);
+  border-bottom-color: var(--dl-border);
 }
 
 .docloop-ask__head .docloop-eyebrow {
-  color: var(--dl-pen-red);
-  font-family: var(--dl-font-hand);
+  color: var(--dl-danger);
+  font-family: var(--dl-font-sans);
   font-size: 0.9rem;
   font-weight: 700;
 }
@@ -376,7 +135,7 @@ docloop-ask.docloop-ask {
 .docloop-ask__question {
   margin: 0.25rem 0 0;
   flex-basis: 100%;
-  font-size: 1.24rem;
+  font-size: 1.2rem;
   line-height: 1.38;
   font-weight: 700;
   color: var(--dl-ink);
@@ -393,7 +152,7 @@ docloop-ask.docloop-ask {
   align-items: flex-start;
   gap: 0.65rem;
   padding: 0.58rem 0.6rem;
-  border-bottom: 1px dashed var(--dl-border);
+  border-bottom: 1px solid var(--dl-border);
   cursor: pointer;
   transition: background-color 120ms ease;
 }
@@ -403,22 +162,22 @@ docloop-ask.docloop-ask {
 }
 
 .docloop-ask__option:hover {
-  background: rgba(254, 240, 138, 0.25);
+  background: var(--dl-accent-soft);
 }
 
 .docloop-ask__option:has(input:checked) {
   background: var(--dl-highlighter);
-  border-radius: 4px;
+  border-radius: var(--dl-radius-sm);
 }
 
 .docloop-ask__option:has(input:focus-visible) {
-  outline: 2px solid var(--dl-pen-red);
+  outline: 2px solid var(--dl-danger);
   outline-offset: 2px;
 }
 
 .docloop-ask__option input {
-  margin-top: 0.34rem;
-  accent-color: var(--dl-pen-red);
+  margin-top: 0.32rem;
+  accent-color: var(--dl-danger);
   flex-shrink: 0;
 }
 
@@ -427,16 +186,12 @@ docloop-ask.docloop-ask {
   font-size: 0.96rem;
 }
 
-.docloop-ask__option:has(.docloop-ask__rec) .docloop-ask__option-content {
-  background: linear-gradient(180deg, transparent 55%, rgba(254, 240, 138, 0.42) 55%);
-}
-
 .docloop-ask__rec {
   display: inline-block;
   margin-left: 0.45rem;
   font-size: 0.8rem;
   font-weight: 700;
-  color: var(--dl-pen-green);
+  color: var(--dl-success);
   vertical-align: baseline;
 }
 
@@ -450,9 +205,9 @@ docloop-ask.docloop-ask {
   width: 100%;
   min-height: 3.3rem;
   padding: 0.55rem 0.7rem;
-  border: 1.5px dashed var(--dl-border-strong);
-  border-radius: 6px;
-  background: var(--dl-paper);
+  border: 1px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-bg);
   color: var(--dl-ink);
   font: inherit;
   font-size: 0.92rem;
@@ -461,7 +216,7 @@ docloop-ask.docloop-ask {
 
 .docloop-ask__note:focus-visible,
 .docloop-composer textarea:focus-visible {
-  outline: 2px solid var(--dl-pen-blue);
+  outline: 2px solid var(--dl-accent);
   outline-offset: 2px;
 }
 
@@ -474,7 +229,7 @@ docloop-ask.docloop-ask {
 
 .docloop-ask__status {
   font-size: 0.84rem;
-  color: var(--dl-pen-red);
+  color: var(--dl-danger);
 }
 
 .docloop-ask__hint {
@@ -499,17 +254,17 @@ docloop-ask.docloop-ask {
 
 .docloop-option {
   padding: 0.95rem 1.05rem;
-  border: 1.8px dashed var(--dl-border);
-  border-radius: var(--dl-wobble-box);
+  border: var(--dl-border-width, 1px) solid var(--dl-border);
+  border-radius: var(--dl-radius-box, var(--dl-radius));
   background: var(--dl-surface);
-  opacity: 0.86;
+  opacity: 0.88;
   display: flex;
   flex-direction: column;
 }
 
 .docloop-option--chosen {
-  border: 2px solid var(--dl-pen-green);
-  box-shadow: 3px 3px 0 rgba(21, 128, 61, 0.16);
+  border: var(--dl-border-width, 1.5px) solid var(--dl-success);
+  box-shadow: var(--dl-shadow-chosen, var(--dl-shadow));
   opacity: 1;
 }
 
@@ -520,7 +275,7 @@ docloop-ask.docloop-ask {
   gap: 0.5rem;
   padding-bottom: 0.45rem;
   margin-bottom: 0.45rem;
-  border-bottom: 1px dashed var(--dl-border);
+  border-bottom: 1px solid var(--dl-border);
   font-weight: 700;
   font-size: 1rem;
 }
@@ -528,7 +283,7 @@ docloop-ask.docloop-ask {
 .docloop-badge--chosen {
   font-size: 0.8rem;
   font-weight: 700;
-  color: var(--dl-pen-green);
+  color: var(--dl-success);
   white-space: nowrap;
 }
 
@@ -545,26 +300,23 @@ docloop-ask.docloop-ask {
 .docloop-option__body > :first-child { margin-top: 0; }
 .docloop-option__body > :last-child { margin-bottom: 0; }
 
-/* 4. Decision — Rubber-stamp status + mono ID */
+/* 4. Decision */
 .docloop-decision {
   padding: 0.95rem 1.15rem;
-  border: 1.8px solid var(--dl-border);
-  border-radius: var(--dl-wobble-card);
+  border: var(--dl-border-width, 1px) solid var(--dl-border);
+  border-radius: var(--dl-radius-card, var(--dl-radius));
   background: var(--dl-surface);
 }
 
 .docloop-decision--accepted {
-  border-color: var(--dl-pen-green);
-  box-shadow: 3px 3px 0 rgba(21, 128, 61, 0.12);
+  border-color: var(--dl-success);
 }
 
 .docloop-decision--proposed {
-  border-color: var(--dl-pen-blue);
-  border-style: dashed;
+  border-color: var(--dl-info);
 }
 
 .docloop-decision--superseded {
-  border-style: dashed;
   opacity: 0.78;
 }
 
@@ -576,15 +328,15 @@ docloop-ask.docloop-ask {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 0.12rem 0.5rem;
-  border: 2px solid currentColor;
-  border-radius: 3px;
+  border: var(--dl-border-width, 1px) solid currentColor;
+  border-radius: var(--dl-radius-sm);
   background: transparent;
-  transform: rotate(-2.2deg);
+  transform: rotate(var(--dl-tilt-stamp, 0deg));
   white-space: nowrap;
 }
 
-.docloop-decision__stamp--accepted { color: var(--dl-pen-green); }
-.docloop-decision__stamp--proposed { color: var(--dl-pen-blue); }
+.docloop-decision__stamp--accepted { color: var(--dl-success); }
+.docloop-decision__stamp--proposed { color: var(--dl-info); }
 .docloop-decision__stamp--superseded {
   color: var(--dl-ink-soft);
   text-decoration: line-through;
@@ -617,11 +369,11 @@ docloop-ask.docloop-ask {
 .docloop-decision__body > :first-child { margin-top: 0; }
 .docloop-decision__body > :last-child { margin-bottom: 0; }
 
-/* 5. Risk — Red ink bar */
+/* 5. Risk */
 .docloop-risk {
   padding: 0.9rem 1.15rem;
   border: 0;
-  border-left: 4px solid var(--dl-pen-red);
+  border-left: 4px solid var(--dl-danger);
   border-radius: 0 var(--dl-radius) var(--dl-radius) 0;
   background: var(--dl-danger-soft);
 }
@@ -633,8 +385,8 @@ docloop-ask.docloop-ask {
 }
 
 .docloop-risk__head .docloop-eyebrow {
-  color: var(--dl-pen-red);
-  font-family: var(--dl-font-hand);
+  color: var(--dl-danger);
+  font-family: var(--dl-font-sans);
   font-size: 0.88rem;
   font-weight: 700;
 }
@@ -653,13 +405,13 @@ docloop-ask.docloop-ask {
 .docloop-risk__body > :first-child { margin-top: 0; }
 .docloop-risk__body > :last-child { margin-bottom: 0; }
 
-/* 6. Embed — Dashed blue whiteboard frame */
+/* 6. Embed */
 docloop-embed.docloop-embed {
   display: block;
   padding: 0.9rem 1rem;
-  border: 2px dashed var(--dl-pen-blue);
-  border-radius: var(--dl-wobble-box);
-  background: rgba(37, 99, 235, 0.03);
+  border: var(--dl-border-width, 1px) var(--dl-embed-border-style, solid) var(--dl-embed-border-color, var(--dl-border));
+  border-radius: var(--dl-radius-box, var(--dl-radius));
+  background: var(--dl-embed-bg, var(--dl-surface));
 }
 
 .docloop-embed__bar {
@@ -669,12 +421,12 @@ docloop-embed.docloop-embed {
   gap: 0.55rem;
   padding-bottom: 0.55rem;
   margin-bottom: 0.65rem;
-  border-bottom: 1px dashed rgba(37, 99, 235, 0.35);
+  border-bottom: 1px solid var(--dl-border);
   font-size: 0.9rem;
 }
 
 .docloop-embed__bar .docloop-eyebrow {
-  color: var(--dl-pen-blue);
+  color: var(--dl-accent);
 }
 
 .docloop-embed__summary {
@@ -685,12 +437,12 @@ docloop-embed.docloop-embed {
 
 .docloop-embed__open {
   text-decoration: none;
-  color: var(--dl-pen-blue);
+  color: var(--dl-accent);
   font-family: var(--dl-font-mono);
   font-size: 0.78rem;
   padding: 0.16rem 0.5rem;
-  border: 1.5px solid var(--dl-pen-blue);
-  border-radius: var(--dl-wobble-pill);
+  border: 1.5px solid var(--dl-accent);
+  border-radius: var(--dl-radius-pill);
   background: var(--dl-surface);
 }
 
@@ -698,11 +450,11 @@ docloop-embed.docloop-embed {
   display: block;
   width: 100%;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--dl-radius-sm);
   background: transparent;
 }
 
-/* 7. Files — Dashed rows (no container slab) */
+/* 7. Files */
 .docloop-files {
   border: 0;
   background: transparent;
@@ -712,7 +464,7 @@ docloop-embed.docloop-embed {
 .docloop-files__head {
   padding-bottom: 0.35rem;
   margin-bottom: 0.35rem;
-  border-bottom: 1.5px dashed var(--dl-border);
+  border-bottom: 1px solid var(--dl-border);
 }
 
 .docloop-files__title {
@@ -733,7 +485,7 @@ docloop-embed.docloop-embed {
   align-items: baseline;
   gap: 0.35rem 0.85rem;
   padding: 0.45rem 0;
-  border-bottom: 1px dashed var(--dl-border);
+  border-bottom: 1px solid var(--dl-border);
   font-size: 0.92rem;
 }
 
@@ -754,7 +506,7 @@ docloop-embed.docloop-embed {
   color: var(--dl-ink-soft);
 }
 
-/* 8. Mermaid — Open paper canvas */
+/* 8. Mermaid */
 docloop-mermaid.docloop-mermaid {
   display: block;
   padding: 0.5rem 0;
@@ -781,7 +533,7 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 .docloop-mermaid__source {
   margin: 0;
   padding: 0.75rem 0.9rem;
-  border-left: 3px solid var(--dl-pen-blue);
+  border-left: 3px solid var(--dl-accent);
   background: var(--dl-surface);
   font-family: var(--dl-font-mono);
   font-size: 0.82rem;
@@ -796,23 +548,23 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   margin-bottom: 0.35rem;
 }
 
-/* Sketch buttons & heading note triggers */
+/* Buttons & triggers */
 .docloop-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
   padding: 0.34rem 0.85rem;
-  border: 2px solid var(--dl-pen-blue);
-  border-radius: var(--dl-wobble-pill);
+  border: var(--dl-border-width, 1px) solid var(--dl-accent);
+  border-radius: var(--dl-radius-pill);
   background: var(--dl-surface);
-  color: var(--dl-pen-blue);
-  font-family: var(--dl-font-hand);
+  color: var(--dl-accent);
+  font-family: var(--dl-font-sans);
   font-size: 0.86rem;
   font-weight: 700;
   cursor: pointer;
   line-height: 1.3;
-  box-shadow: 2px 2px 0 var(--dl-pen-blue);
+  box-shadow: var(--dl-shadow-sm);
   transition: transform 100ms ease, box-shadow 100ms ease;
 }
 
@@ -832,41 +584,41 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 }
 
 .docloop-btn--primary {
-  border-color: var(--dl-pen-red);
-  color: var(--dl-pen-red);
-  box-shadow: 2px 2px 0 var(--dl-pen-red);
+  border-color: var(--dl-danger);
+  color: var(--dl-danger);
+  box-shadow: var(--dl-shadow-sm);
 }
 
 .docloop-btn:focus-visible,
 .docloop-anchor-trigger:focus-visible,
 .docloop-panel-fab:focus-visible {
-  outline: 2px solid var(--dl-pen-red);
+  outline: 2px solid var(--dl-danger);
   outline-offset: 2px;
 }
 
 .docloop-anchor-trigger {
   margin-left: auto;
   padding: 0.14rem 0.65rem;
-  border: 1.5px dashed var(--dl-ink-soft);
-  border-radius: 20px 8px 18px 6px;
+  border: 1px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-pill);
   background: transparent;
   color: var(--dl-ink-soft);
-  font-family: var(--dl-font-hand);
+  font-family: var(--dl-font-sans);
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
-  opacity: 0.72;
+  opacity: 0.75;
   transition: opacity 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .docloop-anchor-trigger:hover,
 .docloop-anchor-trigger[data-has-open='true'] {
   opacity: 1;
-  border-color: var(--dl-pen-red);
-  color: var(--dl-pen-red);
+  border-color: var(--dl-danger);
+  color: var(--dl-danger);
 }
 
-/* Margin sticky notes (yellow pending, mint resolved w/ tape) */
+/* Feedback threads */
 .docloop-threads {
   margin: 0.85rem 0 1.35rem;
   display: flex;
@@ -878,7 +630,6 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   display: none !important;
 }
 
-/* Wide desktop: anchor section sticky notes in the right whiteboard column beside their heading */
 @media (min-width: 78rem) {
   body:has(.sl-markdown-content > .docloop-threads:not([hidden])) .right-sidebar-container {
     pointer-events: none;
@@ -907,42 +658,24 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 
 .docloop-thread {
   position: relative;
-  padding: 1.05rem 1.1rem 0.9rem;
+  padding: 1rem 1.05rem 0.9rem;
   background: var(--dl-sticky-yellow);
-  border: 1.5px solid var(--dl-border);
-  border-radius: var(--dl-wobble-sticky);
+  border: 1px solid var(--dl-border);
+  border-radius: var(--dl-radius-sticky, var(--dl-radius));
   box-shadow: var(--dl-shadow-sticky);
-  transform: rotate(1deg);
+  transform: rotate(var(--dl-tilt-sticky, 0deg));
   font-size: 0.9rem;
   line-height: 1.6;
 }
 
 .docloop-thread:nth-child(even):not(.docloop-thread--resolved) {
-  transform: rotate(-0.6deg);
-}
-
-.docloop-thread::before {
-  content: '';
-  position: absolute;
-  top: -9px;
-  left: 50%;
-  transform: translateX(-50%) rotate(-3deg);
-  width: 54px;
-  height: 15px;
-  background: var(--dl-tape-bg);
-  border: 1px solid var(--dl-tape-border);
-  pointer-events: none;
+  transform: rotate(var(--dl-tilt-sticky-alt, 0deg));
 }
 
 .docloop-thread--resolved {
   background: var(--dl-sticky-mint);
-  transform: rotate(-0.9deg);
+  transform: rotate(var(--dl-tilt-sticky-resolved, 0deg));
   opacity: 0.92;
-}
-
-.docloop-thread--resolved .docloop-thread__text {
-  text-decoration: line-through;
-  opacity: 0.72;
 }
 
 .docloop-thread__meta {
@@ -956,13 +689,13 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 }
 
 .docloop-thread__badge {
-  font-family: var(--dl-font-hand);
+  font-family: var(--dl-font-sans);
   font-size: 0.76rem;
   font-weight: 700;
 }
 
-.docloop-thread__badge--open { color: var(--dl-pen-red); }
-.docloop-thread__badge--resolved { color: var(--dl-pen-green); }
+.docloop-thread__badge--open { color: var(--dl-danger); }
+.docloop-thread__badge--resolved { color: var(--dl-success); }
 .docloop-thread__badge--orphan { color: var(--dl-warn); }
 
 .docloop-thread__quote {
@@ -981,8 +714,8 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 .docloop-thread__resolution {
   margin: 0.45rem 0 0;
   padding-left: 0.6rem;
-  border-left: 2px solid var(--dl-pen-green);
-  color: var(--dl-pen-green);
+  border-left: 2px solid var(--dl-success);
+  color: var(--dl-success);
   font-size: 0.86rem;
 }
 
@@ -990,8 +723,8 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 .docloop-composer {
   margin: 0.7rem 0 1.2rem;
   padding: 0.95rem 1.05rem;
-  border: 2px solid var(--dl-pen-blue);
-  border-radius: var(--dl-wobble-card);
+  border: var(--dl-border-width, 1px) solid var(--dl-accent);
+  border-radius: var(--dl-radius-card, var(--dl-radius));
   background: var(--dl-surface);
   box-shadow: var(--dl-shadow);
 }
@@ -999,7 +732,7 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 .docloop-composer__quote {
   margin-bottom: 0.55rem;
   padding: 0.3rem 0.6rem;
-  border-left: 3px solid var(--dl-pen-blue);
+  border-left: 3px solid var(--dl-accent);
   background: var(--dl-accent-soft);
   font-size: 0.85rem;
 }
@@ -1008,9 +741,9 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   width: 100%;
   min-height: 4.2rem;
   padding: 0.55rem 0.7rem;
-  border: 1.5px dashed var(--dl-border-strong);
-  border-radius: 6px;
-  background: var(--dl-paper);
+  border: 1px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-bg);
   color: var(--dl-ink);
   font: inherit;
   font-size: 0.92rem;
@@ -1025,28 +758,27 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   margin-top: 0.6rem;
 }
 
-/* Review drawer & floating trigger (sketched, never solid red slabs) */
+/* Review drawer & floating trigger */
 .docloop-panel-fab {
   position: fixed;
   right: 1.25rem;
   bottom: 1.25rem;
   z-index: 50;
   padding: 0.45rem 1rem;
-  border-radius: var(--dl-wobble-pill);
-  border: 2px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-pill);
+  border: var(--dl-border-width, 1.5px) solid var(--dl-border-strong);
   background: var(--dl-paper);
   color: var(--dl-ink);
-  box-shadow: 2px 2px 0 var(--dl-border-strong);
-  font-family: var(--dl-font-hand);
+  box-shadow: var(--dl-shadow-sm);
+  font-family: var(--dl-font-sans);
   font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
 }
 
 .docloop-panel-fab[data-pending='true'] {
-  border-color: var(--dl-pen-red);
-  color: var(--dl-pen-red);
-  box-shadow: 2px 2px 0 var(--dl-pen-red);
+  border-color: var(--dl-danger);
+  color: var(--dl-danger);
 }
 
 .docloop-panel-drawer {
@@ -1057,10 +789,8 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   width: min(420px, 100vw);
   z-index: 60;
   background-color: var(--dl-paper);
-  background-image: radial-gradient(var(--dl-dot) 1.1px, transparent 1.1px);
-  background-size: 22px 22px;
   color: var(--dl-ink);
-  border-left: 2px dashed var(--dl-border-strong);
+  border-left: 1.5px solid var(--dl-border-strong);
   box-shadow: var(--dl-shadow-sticky);
   display: flex;
   flex-direction: column;
@@ -1075,7 +805,7 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   align-items: center;
   justify-content: space-between;
   padding: 0.9rem 1.1rem;
-  border-bottom: 1.5px dashed var(--dl-border);
+  border-bottom: 1px solid var(--dl-border);
   font-weight: 700;
 }
 
@@ -1094,21 +824,21 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 
 .docloop-panel-drawer__foot {
   padding: 0.85rem 1.1rem;
-  border-top: 1.5px dashed var(--dl-border);
+  border-top: 1px solid var(--dl-border);
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
 }
 
-/* Review Desk (/docloop/) — big handwritten metrics + doodle circle on nonzero pending + dashed rules */
+/* Review Desk (/docloop/) */
 .docloop-desk-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
   gap: 0.75rem;
   margin: 1rem 0 1.85rem;
   padding: 0.75rem 0;
-  border-top: 1.5px dashed var(--dl-border);
-  border-bottom: 1.5px dashed var(--dl-border);
+  border-top: 1px solid var(--dl-border);
+  border-bottom: 1px solid var(--dl-border);
 }
 
 .docloop-metric {
@@ -1127,20 +857,15 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 }
 
 .docloop-metric__value {
-  font-family: var(--dl-font-hand);
-  font-size: 2.05rem;
+  font-family: var(--dl-font-sans);
+  font-size: 2rem;
   font-weight: 700;
   line-height: 1.1;
   color: var(--dl-ink);
 }
 
 .docloop-metric__value[data-accent='true'] {
-  display: inline-block;
-  color: var(--dl-pen-red);
-  padding: 0.04em 0.48em;
-  border: 2.2px solid var(--dl-pen-red);
-  border-radius: 54% 46% 58% 42% / 44% 56% 42% 58%;
-  transform: rotate(-2.5deg);
+  color: var(--dl-danger);
 }
 
 .docloop-desk-list {
@@ -1152,8 +877,8 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 
 .docloop-desk-card {
   padding: 1rem 1.15rem;
-  border: 1.8px solid var(--dl-border);
-  border-radius: var(--dl-wobble-card);
+  border: var(--dl-border-width, 1px) solid var(--dl-border);
+  border-radius: var(--dl-radius-card, var(--dl-radius));
   background: var(--dl-surface);
 }
 
@@ -1202,9 +927,9 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   font-size: 0.85rem;
   font-weight: 700;
   padding: 0.16rem 0.6rem;
-  border-radius: var(--dl-wobble-pill);
-  border: 1.5px dashed var(--dl-pen-red);
-  color: var(--dl-pen-red) !important;
+  border-radius: var(--dl-radius-pill);
+  border: 1px solid var(--dl-danger);
+  color: var(--dl-danger) !important;
   background: transparent;
   text-decoration: none;
 }
@@ -1214,14 +939,14 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   font-size: 0.72rem;
   font-weight: 700;
   padding: 0.1rem 0.48rem;
-  border-radius: var(--dl-wobble-pill);
-  border: 1.5px solid currentColor;
+  border-radius: var(--dl-radius-pill);
+  border: 1px solid currentColor;
   background: transparent;
 }
 
-.docloop-status-pill--draft { color: var(--dl-pen-red); }
-.docloop-status-pill--aligned { color: var(--dl-pen-green); }
-.docloop-status-pill--stable { color: var(--dl-pen-blue); }
+.docloop-status-pill--draft { color: var(--dl-danger); }
+.docloop-status-pill--aligned { color: var(--dl-success); }
+.docloop-status-pill--stable { color: var(--dl-info); }
 .docloop-status-pill--superseded { color: var(--dl-ink-soft); }
 
 .docloop-desk-fb-list {
@@ -1262,7 +987,7 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 .docloop-desk-table th,
 .docloop-desk-table td {
   padding: 0.6rem 0.75rem !important;
-  border-bottom: 1.5px dashed var(--dl-border);
+  border-bottom: 1px solid var(--dl-border);
   text-align: left;
   font-size: 0.9rem;
 }
@@ -1275,14 +1000,14 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   border-bottom: 0;
 }
 
-.docloop-desk-issue--error strong { color: var(--dl-pen-red); }
+.docloop-desk-issue--error strong { color: var(--dl-danger); }
 .docloop-desk-issue--warning strong { color: var(--dl-warn); }
 
 .docloop-copy-fallback {
   margin-top: 0.55rem;
   padding: 0.55rem 0.7rem;
-  border: 1.5px dashed var(--dl-pen-red);
-  border-radius: var(--dl-wobble-box);
+  border: 1px solid var(--dl-danger);
+  border-radius: var(--dl-radius-box, var(--dl-radius));
   background: var(--dl-sticky-yellow);
 }
 
@@ -1290,15 +1015,15 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   margin-bottom: 0.35rem;
   font-size: 0.8rem;
   font-weight: 700;
-  color: var(--dl-pen-red);
+  color: var(--dl-danger);
 }
 
 .docloop-copy-fallback__box {
   width: 100%;
   padding: 0.4rem 0.55rem;
-  border: 1.5px dashed var(--dl-border-strong);
-  border-radius: 4px;
-  background: var(--dl-paper);
+  border: 1px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-bg);
   color: var(--dl-ink);
   font-family: var(--dl-font-mono);
   font-size: 0.78rem;
@@ -1308,8 +1033,7 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
 @media (max-width: 720px) {
   .docloop-tldr,
   .docloop-thread,
-  .docloop-decision__stamp,
-  .docloop-metric__value[data-accent='true'] {
+  .docloop-decision__stamp {
     transform: none !important;
   }
   .docloop-options {
@@ -1343,8 +1067,7 @@ docloop-mermaid[data-rendered='true'] .docloop-mermaid__source {
   }
   .docloop-tldr,
   .docloop-thread,
-  .docloop-decision__stamp,
-  .docloop-metric__value[data-accent='true'] {
+  .docloop-decision__stamp {
     transform: none !important;
   }
 }

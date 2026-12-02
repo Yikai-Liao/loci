@@ -24,6 +24,12 @@ function docHref(id: string): string {
   return base ? `${base}${rel}` : rel;
 }
 
+const decisionHrefById = new Map(
+  decisions
+    .filter((d) => d.id && d.id !== '(missing-id)')
+    .map((d) => [d.id, `${docHref(d.doc)}#${encodeURIComponent(d.id)}`]),
+);
+
 function statusBadgeText(status: string): string {
   if (isEn) return status;
   switch (status) {
@@ -219,7 +225,17 @@ function decisionStatusText(status: string): string {
                   {decisionStatusText(d.status)}
                 </span>
               </td>
-              <td>{d.supersedes ? <code>#{d.supersedes}</code> : '—'}</td>
+              <td>
+                {d.supersedes ? (
+                  decisionHrefById.has(d.supersedes) ? (
+                    <a href={decisionHrefById.get(d.supersedes)}><code>#{d.supersedes}</code></a>
+                  ) : (
+                    <code>#{d.supersedes}</code>
+                  )
+                ) : (
+                  '—'
+                )}
+              </td>
               <td><a href={docHref(d.doc)}>{d.doc}</a></td>
             </tr>
           ))}

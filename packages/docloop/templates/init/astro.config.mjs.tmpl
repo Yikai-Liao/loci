@@ -10,7 +10,7 @@ export default defineConfig({
       locales: {
         root: { label: '简体中文', lang: 'zh-CN' },
       },
-      plugins: [docloop()],
+      plugins: [docloop({ theme: 'sketch' })],
       sidebar: [
         { label: '首页', slug: 'index' },
         { label: '评审台 · Review Desk', link: '/docloop/' },

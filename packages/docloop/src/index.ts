@@ -59,5 +59,22 @@ export type {
 export { checkProject, collectAllDecisions, getLegacySummary } from './check.js';
 export type { CheckIssue, CheckResult, CheckSummary, CheckSeverity } from './check.js';
 
+export {
+  BUILTIN_THEMES,
+  REQUIRED_THEME_TOKENS,
+  parseThemeTokensCss,
+  validateThemeDirectory,
+  resolveTheme,
+  detectCustomThemeDir,
+  generateThemeTokensTableMarkdown,
+} from './theme-contract.js';
+export type {
+  BuiltinThemeName,
+  ThemeTokenSpec,
+  ParsedThemeTokens,
+  ThemeValidationResult,
+  ResolvedTheme,
+} from './theme-contract.js';
+
 export { promoteDoc } from './promote.js';
 export type { PromoteResult } from './promote.js';

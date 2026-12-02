@@ -1,0 +1,80 @@
+/* docloop Embed Sketch Kit — purely token-based utilities served via /docloop/tokens.css */
+
+.dl-paper {
+  background-color: var(--dl-paper);
+  background-image: radial-gradient(var(--dl-dot) 1.1px, transparent 1.1px);
+  background-size: 22px 22px;
+  color: var(--dl-ink);
+  font-family: var(--dl-font-hand);
+}
+
+.dl-box {
+  padding: 0.85rem 1rem;
+  border: var(--dl-border-width, 1.5px) solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-card, var(--dl-radius));
+  background: var(--dl-surface);
+  color: var(--dl-ink);
+  box-shadow: var(--dl-shadow-offset, var(--dl-shadow));
+}
+
+.dl-sticky {
+  position: relative;
+  padding: 0.9rem 1rem 0.8rem;
+  background: var(--dl-sticky-yellow);
+  color: var(--dl-ink);
+  border: 1.5px solid var(--dl-border);
+  border-radius: var(--dl-radius-sticky, var(--dl-radius));
+  box-shadow: var(--dl-shadow-sticky);
+}
+
+.dl-sticky--mint {
+  background: var(--dl-sticky-mint);
+}
+
+.dl-mark {
+  background: linear-gradient(100deg, transparent 0%, var(--dl-highlighter) 3%, var(--dl-highlighter) 97%, transparent 100%);
+  color: inherit;
+  padding: 0 4px;
+  border-radius: var(--dl-radius-sm);
+}
+
+.dl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.9rem;
+  border: var(--dl-border-width, 1.5px) solid var(--dl-pen-blue);
+  border-radius: var(--dl-radius-pill);
+  background: var(--dl-surface);
+  color: var(--dl-pen-blue);
+  font-family: var(--dl-font-hand);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--dl-shadow-sm);
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+
+.dl-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+}
+
+.dl-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+
+.dl-btn--red {
+  border-color: var(--dl-pen-red);
+  color: var(--dl-pen-red);
+}
+
+.dl-btn--green {
+  border-color: var(--dl-pen-green);
+  color: var(--dl-pen-green);
+}
+
+.dl-pen-blue { color: var(--dl-pen-blue); }
+.dl-pen-red { color: var(--dl-pen-red); }
+.dl-pen-green { color: var(--dl-pen-green); }

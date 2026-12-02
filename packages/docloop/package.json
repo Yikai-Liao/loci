@@ -28,15 +28,16 @@
       "types": "./dist/route-middleware.d.ts",
       "import": "./dist/route-middleware.js"
     },
-    "./styles/fonts.css": "./src/styles/fonts.css",
-    "./styles/tokens.css": "./src/styles/tokens.css",
-    "./styles/components.css": "./src/styles/components.css",
+    "./styles/base.css": "./src/styles/base.css",
+    "./styles/kit.css": "./src/styles/kit.css",
+    "./themes/*": "./themes/*",
     "./pages/docloop.astro": "./src/pages/docloop.astro"
   },
   "files": [
     "dist",
     "src/styles",
     "src/pages",
+    "themes",
     "skill",
     "templates"
   ],
