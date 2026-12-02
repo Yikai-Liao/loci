@@ -1,5 +1,5 @@
 ---
-title: 系统架构与核心决策（D1⁠–⁠D9）
+title: 系统架构与核心决策（D1⁠–⁠D10）
 description: docloop 自身的模块边界、数据流与基础架构决策记录。
 status: stable
 kind: architecture
@@ -7,6 +7,7 @@ updated: 2026-12-02
 code:
   - packages/docloop/src/*.ts
   - packages/docloop/src/client/**/*.ts
+  - packages/docloop/src/server/**/*.ts
 ---
 
 ## 全局数据流
@@ -14,15 +15,19 @@ code:
 ```mermaid
 flowchart LR
   MD[".md 源码（含指令）"] --> Parser["doc-model.ts / remark.ts"]
-  Parser --> CLI["CLI（check / promote / feedback / context）"]
-  Parser --> Vite["Starlight 插件 & 虚拟数据模块"]
+  Parser --> CLI["CLI（serve / check / promote / feedback / context）"]
+  Parser --> Build["Astro + Starlight 静态构建（含 Pagefind）"]
   Log[".docloop/feedback/*.jsonl"] --> Feedback["feedback.ts（事件折叠）"]
   Feedback --> CLI
-  Feedback --> Vite
-  Vite --> UI["Cordis 浏览器运行时 + Comlink 沙盒 + /docloop/ 评审台"]
+  Feedback --> Build
+  Build --> Dist["纯静态产物（dist/ 或 A/B 槽位）"]
+  Dist --> StaticHost["纯静态部署（PR 预览 / 生产站）"]
+  Dist --> Serve["docloop serve（Node Cordis + SSE + http-api.ts）"]
+  Serve --> UI["Cordis 浏览器运行时（liveSync + Comlink 沙盒）"]
+  StaticHost --> UI
 ```
 
-## 架构决策记录（D1–D9）
+## 架构决策记录（D1–D10）
 
 :::decision[D1：Single Source = Markdown + Remark Directives]{#d1 status=accepted}
 同一份 `.md` 文件即是 Agent 的输入源，也是站点的渲染源。不采用 MDX + 导出脚本（避免双份表达漂移）或 YAML 大块数据（手写体验差）。
@@ -77,7 +82,25 @@ peerDependencies 会拉入 React 以及整套 dsh `agent` / `llm` / `session` / 
 ::::
 
 :::decision[D9: 浏览器运行时与组件沙箱基于 cordis]{#d9 status=accepted}
-客户端宿主与 `::embed` 沙盒运行时统一构建在 `@deepseek-ai/cordis` 与 `comlink` 之上（服务端构建/CLI/remark/check 保持纯 Node 零引入）；项目自定义组件遵循 `{ inject, apply(ctx, { el, attrs, label }) }` 契约按元素实例挂载独立 fiber，沙盒画布仅能通过 `MessagePort` 消费显式 `caps` 授权的能力。**已知风险与缓解**：精确锁定 `@deepseek-ai/cordis` 为 `4.1.0` 与 `comlink` 精确版本（不使用 `^` 浮动），并以单元销毁测试、HMR 重挂载测试及真实浏览器双模式沙盒 E2E 守卫我们依赖的每项语义。
+客户端宿主与 `::embed` 沙盒运行时统一构建在 `@deepseek-ai/cordis` 与 `comlink` 之上；项目自定义组件遵循 `{ inject, apply(ctx, { el, attrs, label }) }` 契约按元素实例挂载独立 fiber，沙盒画布仅能通过 `MessagePort` 消费显式 `caps` 授权的能力。**已知风险与缓解**：精确锁定 `@deepseek-ai/cordis` 为 `4.1.0` 与 `comlink` 精确版本（不使用 `^` 浮动），并以单元销毁测试、HMR 重挂载测试及真实浏览器双模式沙盒 E2E 守卫我们依赖的每项语义。
+:::
+
+### 本地人机评审运行时选型
+
+::::options[D10 本地预览与人机协作运行时方案对比]
+:::option[静态构建器 + docloop serve（Node Cordis 双槽位托管 + SSE 热同步）]{chosen}
+Astro + Starlight 退居后台静态构建器（产出与纯静态部署完全一致的 HTML + Pagefind 索引），由轻量 Node Cordis 服务（`BuilderService`、`EventStreamService`、`WatcherService`、`HttpServerService`）托管 `.docloop/serve-cache/slot-{a,b}` 双槽位原子切换，仅在 HTTP 响应边缘注入 `<meta name="docloop-live" content="1">` 升级浏览器交互能力。切页走纯静态缓存、Pagefind 全文搜索满血可用、`.jsonl` 反馈零重建推送、构建失败自动保留上一版好槽位，且纯静态 PR 预览与生产部署产物零污染。
+:::
+:::option[继续用 astro dev（Vite dev server）支撑日常文档评审]
+Vite 针对前端源码毫秒级 HMR 优化，每次切页走 dev SSR 与无缓存模块图，内存重、易字体抖动，且因为不输出 `dist/` 导致 Starlight 内置 Pagefind 全文搜索直接不可用；仅适合修改 Astro/主题源码时使用。
+:::
+:::option[抛弃 Astro 改写纯前端 SPA Markdown 渲染器]
+虽然本地启动最快，但会丢失零 JS 静态 PR 预览、SEO、Starlight 成熟排版/Shiki/i18n 与同一仓库直发公开文档站的能力，需要重造大量基础设施。
+:::
+::::
+
+:::decision[D10: 本地人机评审采用 docloop serve（双端 Cordis + 纯静态产物零耦合）]{#d10 status=accepted}
+本地人机评审默认通过 `docloop serve` 启动 Node Cordis 静态预览服务，与 `astro dev` 共用唯一 HTTP 信任边界 `packages/docloop/src/http-api.ts`（`/__docloop/feedback`、`/llms.txt` 与同源 CSRF 校验）。磁盘上的静态构建产物永远保持纯静态（绝不写入 `docloop-live` 标记），确保 `astro build`（生产）与 `DOCLOOP_MODE=preview astro build`（PR 预览）可直接部署到任意纯静态托管平台；仅在 `docloop serve` 本地运行时经 HTTP 响应边缘标记自动激活实时提交与浏览器 `liveSyncPlugin` 无刷同步。
 :::
 
 ## 模块代码地图
@@ -90,10 +113,12 @@ peerDependencies 会拉入 React 以及整套 dsh `agent` / `llm` / `session` / 
 - `packages/docloop/src/remark.ts` — 统一兼容 unified 与 Astro satteri 的指令及 Mermaid 转换器
 - `packages/docloop/src/doc-model.ts` — 统一解析文档元信息、标题锚点、ask、decision、embed 与 files
 - `packages/docloop/src/feedback.ts` — JSONL 读写、路径防穿越校验与事件折叠
+- `packages/docloop/src/http-api.ts` — `/__docloop/feedback`、`/llms.txt` 与同源 CSRF 校验单一权威
 - `packages/docloop/src/project.ts` — 跨 CLI 与插件共享的站点及 Git 仓库加载器
 - `packages/docloop/src/check.ts` — 生命周期、决策唯一性与遗留代码门禁检查
 - `packages/docloop/src/promote.ts` — 门禁校验、文件迁移、embeds 与链接重写
 - `packages/docloop/src/integration.ts` — Starlight 插件、dev 反馈端点、`/docloop/` 路由、`/docloop/tokens.css` 与 `/docloop/guest.js`
-- `packages/docloop/src/client/index.ts` — 基于 `@deepseek-ai/cordis` 的浏览器宿主运行时、插件与项目组件加载器
+- `packages/docloop/src/server/index.ts` — 基于 `@deepseek-ai/cordis` 的 `docloop serve` 本地预览运行时（A/B 原子槽位、SSE 与文件监听）
+- `packages/docloop/src/client/index.ts` — 基于 `@deepseek-ai/cordis` 的浏览器宿主运行时、插件（含 `liveSyncPlugin`）与项目组件加载器
 - `packages/docloop/src/client/guest.ts` — 打包为 `/docloop/guest.js` 的沙盒 Guest Cordis 运行时（`comlink` + `MessagePort`）
 :::

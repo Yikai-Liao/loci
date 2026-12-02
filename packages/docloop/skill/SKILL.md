@@ -22,8 +22,8 @@ description: >-
 
 1. **按主题建稿**：选择最贴近现有相关文档的主题路径，运行 `npx docloop new <topic-path>/<slug> --title "<简洁标题>"`（例如 `design/feedback/pr-sync`），在 `src/content/docs/<topic-path>/<slug>.md` 创建 `status: draft` 草稿（不再使用 `drafts/` 独立草稿目录；若只传裸文件名会报错并提示已有主题目录）。
 2. **写作**：按下方写作规则填写草稿（首屏 `:::tldr`、结构图、对比与 `:::ask`、`:::risk`、`:::files`）。
-3. **邀审**：把预览 URL（例如 `http://localhost:4321/<topic-path>/<slug>/`）和 **具体需要人类拍板的 1–3 个问题** 直接发给用户；`/docloop/` 评审台会作为全局收件箱自动按主题聚合所有 `draft`/`aligned` 草稿、待处理反馈与未拍板 `ask`。
-4. **收反馈**：人类在网页标题旁批注或直接在 `:::ask` 选型提交后，运行 `npx docloop feedback` 拉取所有待处理条目（含引用文本、选项和锚点位置）。注：`astro dev` 与设置 `DOCLOOP_MODE=preview` 的 PR 预览构建会包含 `draft`/`aligned` 文档及只读反馈；默认 `astro build`（`production`）会从构建产物排除未定稿页面、剥离反馈并只保留稳态决策台账。
+3. **邀审**：本地协作优先运行 `npx docloop serve --port 4399` 启动轻量静态预览服务（切页零 Vite SSR 开销、Pagefind 全文搜索满血可用、文件变更后台双槽位原子重建 + 浏览器无刷同步；只有修改主题/Astro 源码时才需 `astro dev`），把预览 URL（例如 `http://127.0.0.1:4399/<topic-path>/<slug>/`）和 **具体需要人类拍板的 1–3 个问题** 直接发给用户；`/docloop/` 评审台会作为全局收件箱自动按主题聚合所有 `draft`/`aligned` 草稿、待处理反馈与未拍板 `ask`。
+4. **收反馈**：人类在网页标题旁批注或直接在 `:::ask` 选型提交后，运行 `npx docloop feedback` 拉取所有待处理条目（含引用文本、选项和锚点位置）。注：`docloop serve`、`astro dev` 与设置 `DOCLOOP_MODE=preview` 的纯静态 PR 预览构建均包含 `draft`/`aligned` 文档及反馈视图（静态构建产物本身零本地耦合，可直接部署到任意静态托管）；默认 `astro build`（`production`）会从构建产物排除未定稿页面、剥离反馈并只保留稳态决策台账。
 5. **修订并消项**：
    - 修改正文回应意见，每处理完一条就执行 `npx docloop resolve <feedback-id> --note "<处理结论>"`；
    - 将已拍板的 `:::ask` 替换为正式的 `:::decision[...]{#id status=accepted}`（若推翻旧决策，把旧决策改为 `status=superseded` 并在新决策加 `supersedes=old-id`）；

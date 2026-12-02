@@ -16,18 +16,11 @@ import {
   docIdFromFilePath,
   findRepoRoot,
   loadProject,
-  loadSingleDoc,
 } from './project.js';
 import { resolveSafeRepoFileSync } from './code-ref.js';
 import { parseDoc } from './doc-model.js';
 import { checkProject, collectAllDecisions, getLegacySummary } from './check.js';
-import {
-  FEEDBACK_STANCES,
-  appendFeedbackEvent,
-  normalizeDocId,
-  readDocFeedback,
-  type FeedbackStance,
-} from './feedback.js';
+import { handleDocloopApiRequest, prefixBase } from './http-api.js';
 import { resolveTheme, type ResolvedTheme } from './theme-contract.js';
 import { buildThemeFontsBundle, fontContentType, type ThemeFontsBundle } from './theme-fonts.js';
 import { loadVocabularySync, type DocloopVocabulary } from './vocabulary.js';
@@ -52,12 +45,6 @@ const RESOLVED_VIRTUAL_COMPONENTS_ID = `\0${VIRTUAL_COMPONENTS_ID}`;
 
 function getPackageRoot(): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-}
-
-function prefixBase(href: string, base: string | undefined): string {
-  const b = (base ?? '/').replace(/\/+$/, '');
-  if (!b) return href;
-  return href === '/' ? `${b}/` : `${b}${href}`;
 }
 
 function collectDecisionHrefsSync(siteRoot: string, baseUrl: string | undefined): Map<string, string> {
@@ -221,64 +208,6 @@ async function readSnapshot(
           threads: o.feedback.threads,
         })),
   };
-}
-
-function sendJson(res: ServerResponse, status: number, data: unknown): void {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify(data));
-}
-
-async function readBody(req: IncomingMessage, maxBytes = 1024 * 1024): Promise<string> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-    total += buf.length;
-    if (total > maxBytes) {
-      throw new BodyTooLargeError('Request body too large');
-    }
-    chunks.push(buf);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-class BodyTooLargeError extends Error {}
-
-function isSameOriginPostRequest(req: IncomingMessage): { ok: true } | { ok: false; status: number; error: string } {
-  const secFetchSite = req.headers['sec-fetch-site'];
-  if (typeof secFetchSite === 'string' && secFetchSite !== 'same-origin') {
-    return { ok: false, status: 403, error: 'Cross-site request rejected' };
-  }
-
-  const host = req.headers.host;
-  const origin = req.headers.origin;
-  if (typeof origin === 'string') {
-    try {
-      const originUrl = new URL(origin);
-      if (!host || originUrl.host !== host) {
-        return { ok: false, status: 403, error: 'Cross-origin request rejected' };
-      }
-    } catch {
-      return { ok: false, status: 403, error: 'Invalid Origin header' };
-    }
-  } else if (typeof req.headers.referer === 'string') {
-    try {
-      const refererUrl = new URL(req.headers.referer);
-      if (!host || refererUrl.host !== host) {
-        return { ok: false, status: 403, error: 'Cross-origin referer rejected' };
-      }
-    } catch {
-      return { ok: false, status: 403, error: 'Invalid Referer header' };
-    }
-  }
-
-  const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
-  if (!contentType.includes('application/json')) {
-    return { ok: false, status: 415, error: 'Content-Type must be application/json' };
-  }
-
-  return { ok: true };
 }
 
 export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
@@ -809,134 +738,18 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
               const siteRoot = path.resolve(server.config.root);
 
               server.middlewares.use(async (req, res, next) => {
-                const urlStr = req.url ?? '/';
-                const reqUrl = new URL(urlStr, 'http://localhost');
-
-                const prefixedLlmsPath = prefixBase('/llms.txt', cachedBaseUrl);
-                if (reqUrl.pathname === '/llms.txt' || reqUrl.pathname === prefixedLlmsPath) {
-                  try {
-                    const project = await loadProject(siteRoot);
-                    const llmsTxt = buildLlmsIndexMarkdown(project, docloopMode, options.repo);
-                    res.statusCode = 200;
-                    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-                    res.setHeader('Cache-Control', 'no-cache');
-                    res.end(llmsTxt);
-                    return;
-                  } catch (err) {
-                    res.statusCode = 500;
-                    res.end(String(err));
-                    return;
-                  }
-                }
-
-                const prefixedFeedbackPath = prefixBase('/__docloop/feedback', cachedBaseUrl);
-                if (reqUrl.pathname !== '/__docloop/feedback' && reqUrl.pathname !== prefixedFeedbackPath) {
-                  return next();
-                }
-
-                try {
-                  if (req.method === 'GET') {
-                    const rawDoc = reqUrl.searchParams.get('doc') ?? '';
-                    if (!rawDoc || rawDoc.includes('..') || rawDoc.includes('\\') || rawDoc.includes('\0')) {
-                      return sendJson(res, 400, { error: 'Invalid doc parameter' });
-                    }
-                    const docId = normalizeDocId(rawDoc);
-                    const single = await loadSingleDoc(siteRoot, docId);
-                    if (!single) {
-                      return sendJson(res, 404, { error: `Unknown doc: ${docId}` });
-                    }
-                    return sendJson(res, 200, {
-                      doc: docId,
-                      anchors: [...single.loaded.doc.anchors],
-                      threads: single.loaded.feedback.threads,
-                      pendingCount: single.loaded.feedback.pending.length,
-                      resolvedCount: single.loaded.feedback.resolved.length,
-                    });
-                  }
-
-                  if (req.method === 'POST') {
-                    const originCheck = isSameOriginPostRequest(req);
-                    if (!originCheck.ok) {
-                      return sendJson(res, originCheck.status, { error: originCheck.error });
-                    }
-
-                    const rawBody = await readBody(req);
-                    let payload: Record<string, unknown>;
-                    try {
-                      payload = JSON.parse(rawBody) as Record<string, unknown>;
-                    } catch {
-                      return sendJson(res, 400, { error: 'Invalid JSON body' });
-                    }
-
-                    const rawDoc = typeof payload.doc === 'string' ? payload.doc : '';
-                    if (!rawDoc || rawDoc.includes('..') || rawDoc.includes('\\') || rawDoc.includes('\0')) {
-                      return sendJson(res, 400, { error: 'Invalid doc parameter' });
-                    }
-                    const docId = normalizeDocId(rawDoc);
-                    const single = await loadSingleDoc(siteRoot, docId);
-                    if (!single) {
-                      return sendJson(res, 404, { error: `Document not found: ${docId}` });
-                    }
-
-                    const kind = payload.kind === 'answer' ? 'answer' : payload.kind === 'comment' ? 'comment' : null;
-                    const anchor = typeof payload.anchor === 'string' ? payload.anchor.trim() : '';
-                    const text = typeof payload.text === 'string' ? payload.text.trim() : '';
-                    const choice = typeof payload.choice === 'string' ? payload.choice.trim() : undefined;
-                    const quote = typeof payload.quote === 'string' ? payload.quote.trim() : undefined;
-                    let stance: FeedbackStance | undefined;
-                    if (payload.stance !== undefined && payload.stance !== null && payload.stance !== '') {
-                      if (
-                        typeof payload.stance !== 'string' ||
-                        !(FEEDBACK_STANCES as readonly string[]).includes(payload.stance)
-                      ) {
-                        return sendJson(res, 400, { error: 'Invalid stance value' });
-                      }
-                      stance = payload.stance as FeedbackStance;
-                    }
-
-                    if (!kind || !anchor) {
-                      return sendJson(res, 400, { error: 'Missing required fields: kind, anchor' });
-                    }
-                    if (kind === 'comment' && !text && !stance) {
-                      return sendJson(res, 400, { error: 'Comment text or stance cannot both be empty' });
-                    }
-                    if (kind === 'answer' && !choice) {
-                      return sendJson(res, 400, { error: 'Answer must include a choice' });
-                    }
-
-                    const seen = single.loaded.doc.anchorSections.get(anchor);
-                    const event = await appendFeedbackEvent(single.feedbackDir, {
-                      doc: docId,
-                      anchor,
-                      kind,
-                      choice,
-                      stance,
-                      text,
-                      quote: quote || undefined,
-                      seen,
-                      author: 'reviewer',
-                    });
-
+                const handled = await handleDocloopApiRequest(req, res, {
+                  siteRoot,
+                  baseUrl: cachedBaseUrl,
+                  docloopMode,
+                  repo: options.repo,
+                  onFeedbackWritten: () => {
                     const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_MODULE_ID);
                     if (mod) server.moduleGraph.invalidateModule(mod);
-
-                    const folded = await readDocFeedback(
-                      single.feedbackDir,
-                      docId,
-                      single.loaded.doc.anchors,
-                      single.loaded.doc.anchorSections,
-                    );
-                    return sendJson(res, 201, { event, folded });
-                  }
-
-                  return sendJson(res, 405, { error: 'Method not allowed' });
-                } catch (err) {
-                  if (err instanceof BodyTooLargeError) {
-                    return sendJson(res, 413, { error: err.message });
-                  }
-                  return sendJson(res, 400, {
-                    error: err instanceof Error ? err.message : String(err),
-                  });
+                  },
+                });
+                if (!handled) {
+                  next();
                 }
               });
             },

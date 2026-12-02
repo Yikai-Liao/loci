@@ -14,6 +14,7 @@ import {
 import { findRepoRoot, loadProject, resolveSiteRoot } from './project.js';
 import { checkProject } from './check.js';
 import { promoteDoc } from './promote.js';
+import { startDocloopServer } from './server/index.js';
 import { BUILTIN_THEMES, isBuiltinTheme } from './theme-contract.js';
 import { buildLlmsIndexMarkdown, queryContextForFile } from './context.js';
 import {
@@ -28,7 +29,7 @@ function getPackageRoot(): string {
   return path.resolve(here, '..');
 }
 
-const BOOLEAN_FLAGS = new Set(['json', 'all', 'help']);
+const BOOLEAN_FLAGS = new Set(['json', 'all', 'help', 'no-build', 'no-watch']);
 
 function parseArgs(argv: string[]): {
   command?: string;
@@ -76,6 +77,8 @@ function printHelp(): void {
 
 用法：
   docloop init [--dir docs] [--docloop <spec>]   初始化 Starlight+docloop 站点并安装 skill
+  docloop serve [--dir docs] [--port 4399] [--host 127.0.0.1] [--mode preview|production] [--no-build] [--no-watch]
+                                                 启动本地静态预览 + 评审服务（含 Pagefind 搜索与 SSE 实时同步）
   docloop new <topic-path>/<slug> [--title "..."] [--dir <dir>]
                                                  在主题目录下创建新草稿（status: draft）
   docloop feedback [doc] [--json] [--all]        列出待处理反馈（或指定文档）
@@ -961,6 +964,58 @@ ${tagName}.${classPrefix}[data-upgraded='true'] .docloop-x__eyebrow {
   return 0;
 }
 
+async function cmdServe(flags: Record<string, string | boolean>, cwd: string): Promise<number> {
+  const siteRoot = await resolveSiteRoot(getStringFlag(flags, 'dir'), cwd);
+  const host = getStringFlag(flags, 'host') ?? '127.0.0.1';
+  const portRaw = getStringFlag(flags, 'port');
+  const port = portRaw !== undefined ? Number(portRaw) : 4399;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error(`无效端口：${portRaw}`);
+    return 1;
+  }
+
+  const modeRaw = getStringFlag(flags, 'mode') ?? 'preview';
+  if (modeRaw !== 'preview' && modeRaw !== 'production') {
+    console.error(`无效模式：${modeRaw}（仅支持 preview | production）`);
+    return 1;
+  }
+
+  const outDir = getStringFlag(flags, 'out');
+  const skipInitialBuild = flags['no-build'] === true;
+  const watch = flags['no-watch'] !== true;
+
+  console.log(`[docloop] starting local review server for ${siteRoot} (mode=${modeRaw})...`);
+  const running = await startDocloopServer({
+    siteRoot,
+    host,
+    port,
+    mode: modeRaw,
+    outDir: outDir ? path.resolve(cwd, outDir) : undefined,
+    skipInitialBuild,
+    watch,
+    log: (msg) => console.log(msg),
+  });
+
+  console.log(`✓ docloop serve ready at ${running.url}`);
+  console.log(`  - mode: ${modeRaw} | search: Pagefind enabled | watch: ${watch ? 'on' : 'off'}`);
+  console.log(`  - press Ctrl+C to stop`);
+
+  await new Promise<void>((resolve) => {
+    let closing = false;
+    const shutdown = () => {
+      if (closing) return;
+      closing = true;
+      process.off('SIGINT', shutdown);
+      process.off('SIGTERM', shutdown);
+      void running.close().finally(resolve);
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  });
+
+  return 0;
+}
+
 export async function runCli(argv: string[], cwd = process.cwd()): Promise<number> {
   const { command, positionals, flags } = parseArgs(argv);
   if (!command || flags.help) {
@@ -971,6 +1026,8 @@ export async function runCli(argv: string[], cwd = process.cwd()): Promise<numbe
   switch (command) {
     case 'init':
       return cmdInit(flags, cwd);
+    case 'serve':
+      return cmdServe(flags, cwd);
     case 'new':
       return cmdNew(positionals, flags, cwd);
     case 'feedback':

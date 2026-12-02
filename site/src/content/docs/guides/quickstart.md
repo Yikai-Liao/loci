@@ -20,13 +20,15 @@ npx docloop init --dir docs
 - 如果 `docs/` 下已有 Starlight 站点：`init` **不会改动你原有的配置文件**，只在终端打印需要手动添加的插件、schema 与侧边栏配置片段。
 - 无论哪种情况，`init` 都会把 `docloop` skill 安装到仓库的 `.agents/skills/docloop/` 目录，并输出可加入 `AGENTS.md` 的工作流片段。
 
-接着安装依赖并启动本地文档站：
+接着安装依赖并启动本地文档评审服务：
 
 ```bash
 cd docs
 pnpm install
-pnpm dev
+npx docloop serve --port 4399
 ```
+
+`docloop serve` 会在后台完成静态构建（含 Pagefind 全文搜索索引）并以轻量 Node Cordis 服务托管，切页瞬间响应且改动草稿后自动无刷同步；同时完全不影响 `pnpm build`（纯静态生产部署）和 `DOCLOOP_MODE=preview pnpm build`（纯静态 PR 预览部署）。只有在修改 Astro 配置或主题源码需要 Vite HMR 时，再运行 `pnpm dev`。
 
 ## 2. 在对应主题目录下发起草稿
 

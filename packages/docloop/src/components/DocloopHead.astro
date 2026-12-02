@@ -15,6 +15,30 @@ import { ClientRouter } from 'astro:transitions';
     const getSidebar = (root) =>
       (root || document).querySelector('#starlight__sidebar, .sidebar-pane');
 
+    // Capture-phase Ctrl/Cmd+K guard routes exclusively to the live connected <site-search>,
+    // preventing any stale listener from calling showModal() on a detached dialog.
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return;
+        const liveSearch = document.querySelector('site-search');
+        if (!liveSearch) return;
+        const dialog = liveSearch.querySelector('dialog');
+        const openBtn = liveSearch.querySelector('button[data-open-modal]');
+        const closeBtn = liveSearch.querySelector('button[data-close-modal]');
+        if (!dialog || !openBtn) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (dialog.open) {
+          if (closeBtn) closeBtn.click();
+          else dialog.close();
+        } else {
+          openBtn.click();
+        }
+      },
+      true,
+    );
+
     document.addEventListener('astro:before-swap', (event) => {
       const openSearchDialog = document.querySelector('site-search dialog[open]');
       if (openSearchDialog && typeof openSearchDialog.close === 'function') {
@@ -26,6 +50,15 @@ import { ClientRouter } from 'astro:transitions';
       if (nextRoot) {
         if (currentTheme) nextRoot.setAttribute('data-theme', currentTheme);
         else nextRoot.removeAttribute('data-theme');
+
+        // Empty incoming persisted search shells while newDocument is still inert so
+        // Astro's adoptNode() never constructs a discarded <site-search> custom element.
+        nextRoot.querySelectorAll('[data-astro-transition-persist^="docloop-search-"]').forEach((incoming) => {
+          const key = incoming.getAttribute('data-astro-transition-persist');
+          if (key && document.querySelector(`[data-astro-transition-persist="${key}"]`)) {
+            incoming.innerHTML = '';
+          }
+        });
       }
 
       const sidebar = getSidebar(document);

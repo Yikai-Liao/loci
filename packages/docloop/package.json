@@ -32,6 +32,10 @@
       "types": "./dist/client/guest-esm.d.ts",
       "import": "./dist/client/guest-esm.js"
     },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    },
     "./route-middleware": {
       "types": "./dist/route-middleware.d.ts",
       "import": "./dist/route-middleware.js"

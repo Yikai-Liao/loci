@@ -11,6 +11,7 @@ export default defineConfig([
       'route-middleware': 'src/route-middleware.ts',
       'client/index': 'src/client/index.ts',
       'client/guest-esm': 'src/client/guest.ts',
+      'server/index': 'src/server/index.ts',
     },
     format: ['esm'],
     dts: true,

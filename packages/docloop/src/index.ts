@@ -124,3 +124,20 @@ export type {
 
 export { promoteDoc } from './promote.js';
 export type { PromoteResult } from './promote.js';
+
+export {
+  startDocloopServer,
+  DocloopServerPlugin,
+  detectAstroBaseUrl,
+  injectLiveMetaIntoHtml,
+  BuilderService,
+  EventStreamService,
+  WatcherService,
+  HttpServerService,
+} from './server/index.js';
+export type {
+  DocloopServeConfig,
+  RunningDocloopServer,
+  BuilderStatus,
+  LiveSseEvent,
+} from './server/index.js';

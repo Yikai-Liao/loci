@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .astro/
+**/.docloop/serve-cache/
 coverage/
 *.tgz
 .DS_Store

@@ -1455,6 +1455,71 @@ body:has(.docloop-panel-drawer:not([hidden])) .sl-markdown-content > .docloop-th
   }
 }
 
+/* Local live-sync status pill (docloop serve only) */
+.docloop-live-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: min(560px, calc(100vw - 2rem));
+  padding: 0.42rem 0.85rem;
+  border-radius: var(--dl-radius-pill);
+  border: var(--dl-border-width, 1.5px) solid var(--dl-border-strong);
+  background: var(--dl-paper);
+  color: var(--dl-ink);
+  box-shadow: var(--dl-shadow-sm);
+  font-family: var(--dl-font-sans);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.docloop-live-toast.is-success {
+  border-color: var(--dl-success);
+}
+
+.docloop-live-toast.is-error {
+  border-color: var(--dl-danger);
+  color: var(--dl-danger);
+}
+
+.docloop-live-toast__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docloop-live-toast__btn {
+  padding: 0.16rem 0.55rem;
+  border-radius: var(--dl-radius-pill);
+  border: 1px solid var(--dl-accent);
+  background: var(--dl-accent-soft);
+  color: var(--dl-accent);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.docloop-live-toast__close {
+  padding: 0 0.25rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.docloop-live-toast__close:hover {
+  opacity: 1;
+}
+
 /* Light crossfade for View Transitions navigation */
 ::view-transition-old(root),
 ::view-transition-new(root) {

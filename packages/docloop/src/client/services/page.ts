@@ -4,15 +4,26 @@ import { buildLabels, isEnLocale, type DocloopLabels } from '../ui-helpers.js';
 
 export interface PageServiceConfig {
   initialData?: PageData | null;
+  isLiveServer?: boolean;
+}
+
+export function detectLiveServerMeta(): boolean {
+  if (typeof document === 'undefined') return false;
+  return Boolean(document.querySelector('meta[name="docloop-live"][content="1"]'));
 }
 
 /**
  * `page` service (`ctx.page`).
  *
  * - **What it hides**: Reading and parsing the inline `#docloop-page-data` JSON script tag,
+ *   detecting HTTP-edge live-server capability (`<meta name="docloop-live" content="1">`),
  *   resolving Starlight/document locale fallback (`zh-CN` vs `en`), and normalizing build mode.
- * - **Contract**: Exposes immutable page metadata (`docId`, `status`, `mode`, `locale`, `baseUrl`,
- *   `dashboardRoute`, `initialAnchors`, `initialThreads`, `hasPageData`, `isEn`, `labels`).
+ * - **Contract**: Exposes immutable page metadata (`docId`, `status`, `mode`, `isLiveServer`,
+ *   `locale`, `baseUrl`, `dashboardRoute`, `initialAnchors`, `initialThreads`, `hasPageData`,
+ *   `isEn`, `labels`).
+ *   - Pure static preview builds (`mode: 'static'`) automatically upgrade to `'dev'` when
+ *     served by `docloop serve` (`isLiveServer === true`) while staying `'static'` on static hosts.
+ *   - Production builds (`mode: 'production'`) are NEVER upgraded.
  * - **Failure semantics**: When `#docloop-page-data` is absent or contains invalid JSON, falls back
  *   safely to an inert `{ docId: null, mode: 'production', hasPageData: false }` snapshot without
  *   throwing, so standalone embeds/mermaid/components still render.
@@ -24,6 +35,7 @@ export class PageService extends Service {
   readonly docId: string | null;
   readonly status: string;
   readonly mode: DocloopPageMode;
+  readonly isLiveServer: boolean;
   readonly locale: string;
   readonly baseUrl: string | undefined;
   readonly dashboardRoute: string;
@@ -35,10 +47,13 @@ export class PageService extends Service {
   constructor(ctx: Context, config: PageServiceConfig = {}) {
     super(ctx, 'page');
     const parsed = config.initialData !== undefined ? config.initialData : readPageDataFromDom();
+    const rawMode: DocloopPageMode = parsed?.mode ?? 'production';
+    this.isLiveServer =
+      config.isLiveServer !== undefined ? config.isLiveServer : detectLiveServerMeta();
     this.hasPageData = Boolean(parsed);
     this.docId = parsed?.docId ?? null;
     this.status = parsed?.status ?? 'stable';
-    this.mode = parsed?.mode ?? 'production';
+    this.mode = rawMode === 'static' && this.isLiveServer ? 'dev' : rawMode;
     this.locale = parsed?.locale ?? (document.documentElement.lang || 'zh-CN');
     this.baseUrl = parsed?.baseUrl;
     this.dashboardRoute = parsed?.dashboardRoute ?? '/docloop/';
