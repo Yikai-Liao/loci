@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dattorro 延迟线与 tap 可视化</title>
+  <link rel="stylesheet" href="/docloop/fonts.css" />
+  <link rel="stylesheet" href="/docloop/tokens.css" />
+  <style>
+    body { font-variant-numeric: tabular-nums; }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+    .controls label { flex: 1 1 9rem; display: grid; gap: 0.15rem; }
+    input { width: 100%; accent-color: var(--dl-accent); }
+    h2 { font-size: 1rem; margin: 0; }
+    .ring { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.25rem; }
+    .cell { border: 1px solid var(--dl-border, currentColor); border-radius: 0.35rem; text-align: center; padding: 0.3rem 0.05rem; }
+    .cell strong, .cell small { display: block; }
+    .cell small { font-size: 0.75em; }
+    .cell[data-read] { border-bottom: 0.25rem solid var(--dl-accent, currentColor); }
+    .cell[data-write] { background: color-mix(in srgb, var(--dl-accent, currentColor) 17%, transparent); }
+    .cell[data-cursor] { outline: 1px dashed currentColor; outline-offset: -3px; }
+    .details { display: grid; gap: 0.5rem; margin: 0; }
+    .details div { display: grid; grid-template-columns: minmax(7em, 2fr) minmax(0, 3fr); gap: 0.5rem; }
+    dt, dd, output { margin: 0; overflow-wrap: anywhere; }
+    .hint { color: var(--dl-ink-soft); margin: 0; }
+  </style>
+</head>
+<body class="dl-paper dl-app">
+  <div class="dl-toolbar">
+    <button class="dl-btn" id="advance" type="button">推进一个安全子块</button>
+    <button class="dl-btn" id="reset" type="button">重置</button>
+  </div>
+  <div class="controls">
+    <label><span>起始游标 <output id="cursor-value" for="cursor"></output></span>
+      <input id="cursor" type="range" min="0" max="7" value="6" />
+    </label>
+    <label><span>tap 偏移 <output id="tap-value" for="tap"></output></span>
+      <input id="tap" type="range" min="0" max="7" value="3" />
+    </label>
+    <label><span>请求块长 <output id="requested-value" for="requested"></output></span>
+      <input id="requested" type="range" min="1" max="8" value="4" />
+    </label>
+  </div>
+
+  <h2>块开始时的 8 格延迟线</h2>
+  <div class="ring" id="ring"></div>
+  <p class="hint">虚线框标起始游标。格内「读」「写」标记实际子块使用的位置。</p>
+
+  <dl class="details">
+    <div><dt>实际子块</dt><dd id="block-size"></dd></div>
+    <div><dt>连续内存段</dt><dd id="spans"></dd></div>
+    <div><dt>逐帧读取</dt><dd id="scalar"></dd></div>
+    <div><dt>整块写完再读</dt><dd id="blocked"></dd></div>
+    <div><dt>强行使用请求长度</dt><dd id="unchecked"></dd></div>
+  </dl>
+  <p class="hint" id="explanation" role="status"></p>
+
+  <script src="/docloop/guest.js"></script>
+  <script>
+    const ringSize = 8;
+    const find = (id) => document.getElementById(id);
+    const cursorControl = find('cursor');
+    const tapControl = find('tap');
+    const requestedControl = find('requested');
+    const cells = Array.from({ length: ringSize }, () => {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      const indexLabel = document.createElement('small');
+      const value = document.createElement('strong');
+      const usage = document.createElement('small');
+      cell.append(indexLabel, value, usage);
+      find('ring').append(cell);
+      return { cell, indexLabel, value, usage };
+    });
+
+    let samples;
+    let nextInput;
+
+    function positions(start, count) {
+      return Array.from({ length: count }, (_, i) => (start + i) % ringSize);
+    }
+
+    function run(cursor, tap, count, block) {
+      const slots = samples.slice();
+      const writes = positions(cursor, count);
+      const reads = positions(cursor + tap, count);
+      const tapValues = [];
+      writes.forEach((index, frame) => {
+        slots[index] = nextInput + frame;
+        if (!block) tapValues.push(slots[reads[frame]]);
+      });
+      return { slots, writes, reads, tapValues: block ? reads.map((index) => slots[index]) : tapValues };
+    }
+
+    function sameSamples(a, b) {
+      return a.every((value, i) => value === b[i]);
+    }
+
+    function splitAtWrap(indices) {
+      const parts = [[indices[0]]];
+      for (let i = 1; i < indices.length; i++) {
+        if (indices[i] === 0) parts.push([]);
+        parts.at(-1).push(indices[i]);
+      }
+      return parts.map((part) => '[' + part.join(', ') + ']').join(' + ');
+    }
+
+    function render() {
+      const cursor = cursorControl.valueAsNumber;
+      const tap = tapControl.valueAsNumber;
+      const requested = requestedControl.valueAsNumber;
+      const count = tap === 0 ? requested : Math.min(requested, tap, ringSize - tap);
+      const scalar = run(cursor, tap, count, false);
+      const blocked = run(cursor, tap, count, true);
+      const uncheckedScalar = run(cursor, tap, requested, false);
+      const unchecked = run(cursor, tap, requested, true);
+      const uncheckedEqual = sameSamples(uncheckedScalar.tapValues, unchecked.tapValues);
+
+      find('cursor-value').value = cursor;
+      find('tap-value').value = tap;
+      find('requested-value').value = requested;
+      cells.forEach(({ cell, indexLabel, value, usage }, index) => {
+        const read = blocked.reads.includes(index);
+        const write = blocked.writes.includes(index);
+        cell.toggleAttribute('data-read', read);
+        cell.toggleAttribute('data-write', write);
+        cell.toggleAttribute('data-cursor', index === cursor);
+        indexLabel.textContent = index + ' 号';
+        value.textContent = samples[index];
+        usage.textContent = read && write ? '读写' : read ? '读' : write ? '写' : '·';
+      });
+
+      find('block-size').textContent = count + (count < requested ? ' 帧（已缩短）' : ' 帧');
+      find('spans').textContent = '写 ' + splitAtWrap(blocked.writes) + '；读 ' + splitAtWrap(blocked.reads);
+      find('scalar').textContent = scalar.tapValues.join(', ');
+      find('blocked').textContent = blocked.tapValues.join(', ');
+      find('unchecked').textContent = uncheckedEqual
+        ? unchecked.tapValues.join(', ') + '（本例一致）'
+        : unchecked.tapValues.join(', ') + '（逐帧应为 ' + uncheckedScalar.tapValues.join(', ') + '）';
+      find('explanation').textContent = tap === 0
+        ? '偏移为 0，tap 应取同一帧刚写入的输入。'
+        : '安全上界为 min(' + tap + ', ' + (ringSize - tap) + ') = ' + Math.min(tap, ringSize - tap) + ' 帧。'
+          + (!uncheckedEqual ? ' 超过上界时，本例读到了提前写入的样本。' : '');
+      return { cursor, count, slots: blocked.slots };
+    }
+
+    function reset() {
+      samples = Array.from({ length: ringSize }, (_, i) => 10 + i);
+      nextInput = 20;
+      cursorControl.value = 6;
+      tapControl.value = 3;
+      requestedControl.value = 4;
+      render();
+    }
+
+    for (const control of [cursorControl, tapControl, requestedControl]) {
+      control.addEventListener('input', render);
+    }
+    find('advance').addEventListener('click', () => {
+      const { cursor, count, slots } = render();
+      samples = slots;
+      nextInput += count;
+      cursorControl.value = (cursor + count) % ringSize;
+      render();
+    });
+    find('reset').addEventListener('click', reset);
+    reset();
+    void window.DocloopGuest?.connectGuest({ caps: ['theme', 'frame'] });
+  </script>
+</body>
+</html>
