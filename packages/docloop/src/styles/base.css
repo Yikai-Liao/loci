@@ -544,6 +544,39 @@ docloop-embed.docloop-embed {
   color: var(--dl-ink-soft);
 }
 
+/* 7b. Project-defined components (docloop-x-*) */
+.docloop-x {
+  display: block;
+  margin: var(--dl-space-block) 0;
+  padding: 0.9rem 1.05rem;
+  border: 1.5px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-surface);
+}
+
+.docloop-x__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.6rem;
+  border-bottom: 1px solid var(--dl-border);
+}
+
+.docloop-x__eyebrow {
+  color: var(--dl-accent);
+}
+
+.docloop-x__label {
+  font-weight: 700;
+  font-size: 0.96rem;
+  color: var(--dl-ink);
+}
+
+.docloop-x__body > :first-child { margin-top: 0; }
+.docloop-x__body > :last-child { margin-bottom: 0; }
+
 /* 8. Mermaid */
 docloop-mermaid.docloop-mermaid {
   display: block;

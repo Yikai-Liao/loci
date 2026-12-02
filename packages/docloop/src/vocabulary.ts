@@ -1,4 +1,16 @@
+import fsSync from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { z } from 'zod';
+
 export type DirectiveKind = 'container' | 'leaf';
+
+export const STARLIGHT_ASIDE_NAMES: ReadonlySet<string> = new Set([
+  'note',
+  'tip',
+  'caution',
+  'danger',
+]);
 
 export interface DirectiveAttrSpec {
   name: string;
@@ -230,13 +242,344 @@ export const MERMAID_SPEC = {
   checkRule: '无需额外配置；静态回退时显示原始 Mermaid 源码。',
 } as const;
 
+const KEBAB_CASE_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+const projectComponentAttrSchema = z.object({
+  name: z.string().trim().min(1),
+  required: z.boolean().default(false),
+  values: z.array(z.string().min(1)).optional(),
+  defaultValue: z.string().optional(),
+  syntax: z.string().optional(),
+  description: z.string().trim().min(1),
+});
+
+export const projectComponentJsonSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(KEBAB_CASE_RE, 'component name must be lowercase kebab-case (e.g. timeline, arch-card)'),
+  kind: z.enum(['container', 'leaf']),
+  label: z.object({
+    required: z.boolean(),
+    description: z.string().trim().min(1),
+    role: z.enum(['title', 'question', 'summary', 'none']).optional(),
+  }),
+  attrs: z.array(projectComponentAttrSchema).default([]),
+  description: z.string().trim().min(1),
+  textEquivalent: z.string().trim().min(1),
+  example: z.string().trim().min(1),
+});
+
+export type ProjectComponentJson = z.infer<typeof projectComponentJsonSchema>;
+
+export interface ProjectComponentSpec extends DirectiveSpec {
+  source: 'project';
+  tagName: string;
+  componentDir: string;
+  componentJsonPath: string;
+  elementPath: string;
+  stylePath?: string;
+}
+
+export type ComposedDirectiveSpec = DirectiveSpec | ProjectComponentSpec;
+
+export function isProjectComponentSpec(
+  spec: ComposedDirectiveSpec | undefined,
+): spec is ProjectComponentSpec {
+  return Boolean(spec && 'source' in spec && spec.source === 'project');
+}
+
+export interface DocloopVocabulary {
+  core: readonly DirectiveSpec[];
+  project: readonly ProjectComponentSpec[];
+  all: readonly ComposedDirectiveSpec[];
+  byName: ReadonlyMap<string, ComposedDirectiveSpec>;
+}
+
+export const CORE_VOCABULARY: DocloopVocabulary = {
+  core: DIRECTIVE_VOCABULARY,
+  project: [],
+  all: DIRECTIVE_VOCABULARY,
+  byName: DIRECTIVE_BY_NAME,
+};
+
+function formatAttrSyntax(attr: z.infer<typeof projectComponentAttrSchema>): string {
+  if (attr.syntax && attr.syntax.trim()) return attr.syntax.trim();
+  if (attr.name === 'id') return '#id';
+  if (attr.values && attr.values.length > 0) {
+    return `${attr.name}=${attr.values.join('|')}`;
+  }
+  return `${attr.name}="..."`;
+}
+
+function buildProjectCheckRule(parsed: ProjectComponentJson): string {
+  const rules: string[] = [];
+  if (parsed.label.required) rules.push('标签必填');
+  for (const attr of parsed.attrs) {
+    if (attr.required && attr.values && attr.values.length > 0) {
+      rules.push(`${attr.name} 必填且取值限于 ${attr.values.join(' | ')}`);
+    } else if (attr.required) {
+      rules.push(`${attr.name} 必填`);
+    } else if (attr.values && attr.values.length > 0) {
+      rules.push(`${attr.name} 可选值：${attr.values.join(' | ')}`);
+    }
+  }
+  return rules.length > 0 ? `${rules.join('；')}。` : '无额外必填约束。';
+}
+
+function buildProjectComponentSpec(
+  parsedJson: unknown,
+  paths: {
+    componentDir: string;
+    componentJsonPath: string;
+    elementPath: string;
+    stylePath?: string;
+  },
+  seenProjectNames: Set<string>,
+): ProjectComponentSpec {
+  const result = projectComponentJsonSchema.safeParse(parsedJson);
+  if (!result.success) {
+    const detail = result.error.issues
+      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid component specification in ${paths.componentJsonPath}: ${detail}`);
+  }
+  const data = result.data;
+  if (DIRECTIVE_BY_NAME.has(data.name) || STARLIGHT_ASIDE_NAMES.has(data.name)) {
+    throw new Error(
+      `Project component name "${data.name}" in ${paths.componentJsonPath} collides with core directive "${data.name}".`,
+    );
+  }
+  if (seenProjectNames.has(data.name)) {
+    throw new Error(
+      `Duplicate project component name "${data.name}" in ${paths.componentJsonPath}.`,
+    );
+  }
+  seenProjectNames.add(data.name);
+
+  const prefix = data.kind === 'container' ? ':::' : '::';
+  const labelSample = data.label.required ? '[标题]' : '[可选标题]';
+  const attrSyntaxList: DirectiveAttrSpec[] = data.attrs.map((attr) => ({
+    name: attr.name,
+    syntax: formatAttrSyntax(attr),
+    required: attr.required,
+    values: attr.values,
+    defaultValue: attr.defaultValue,
+    description: attr.description,
+  }));
+  const attrsStr =
+    attrSyntaxList.length > 0
+      ? `{${attrSyntaxList.map((a) => a.syntax).join(' ')}}`
+      : '';
+
+  return {
+    source: 'project',
+    name: data.name,
+    kind: data.kind,
+    tagName: `docloop-x-${data.name}`,
+    syntax: `${prefix}${data.name}${labelSample}${attrsStr}`,
+    summary: data.description,
+    label: {
+      role: data.label.role ?? 'title',
+      required: data.label.required,
+      description: data.label.description,
+    },
+    attrs: attrSyntaxList,
+    textEquivalent: data.textEquivalent,
+    checkRule: buildProjectCheckRule(data),
+    exampleSource: data.example,
+    componentDir: paths.componentDir,
+    componentJsonPath: paths.componentJsonPath,
+    elementPath: paths.elementPath,
+    stylePath: paths.stylePath,
+  };
+}
+
+function parseComponentJsonString(raw: string, componentJsonPath: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new Error(
+      `Invalid JSON in ${componentJsonPath}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
+function composeVocabulary(project: ProjectComponentSpec[]): DocloopVocabulary {
+  const all: ComposedDirectiveSpec[] = [...DIRECTIVE_VOCABULARY, ...project];
+  return {
+    core: DIRECTIVE_VOCABULARY,
+    project,
+    all,
+    byName: new Map(all.map((spec) => [spec.name, spec])),
+  };
+}
+
+export function loadVocabularySync(siteRoot?: string): DocloopVocabulary {
+  if (!siteRoot) return CORE_VOCABULARY;
+  const componentsRoot = path.join(path.resolve(siteRoot), 'docloop', 'components');
+  let entries: fsSync.Dirent[];
+  try {
+    entries = fsSync.readdirSync(componentsRoot, { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      return CORE_VOCABULARY;
+    }
+    throw err;
+  }
+
+  const dirs = entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  const project: ProjectComponentSpec[] = [];
+  const seenProjectNames = new Set<string>();
+
+  for (const dirName of dirs) {
+    const componentDir = path.join(componentsRoot, dirName);
+    const componentJsonPath = path.join(componentDir, 'component.json');
+    let rawJson: string;
+    try {
+      rawJson = fsSync.readFileSync(componentJsonPath, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new Error(
+          `Missing component.json for project component "${dirName}" at ${componentJsonPath}`,
+        );
+      }
+      throw err;
+    }
+
+    const parsedJson = parseComponentJsonString(rawJson, componentJsonPath);
+    const elementPath = path.join(componentDir, 'element.js');
+    const styleCandidate = path.join(componentDir, 'style.css');
+    const stylePath = fsSync.existsSync(styleCandidate) ? styleCandidate : undefined;
+
+    const spec = buildProjectComponentSpec(
+      parsedJson,
+      { componentDir, componentJsonPath, elementPath, stylePath },
+      seenProjectNames,
+    );
+
+    if (!fsSync.existsSync(elementPath) || !fsSync.statSync(elementPath).isFile()) {
+      throw new Error(
+        `Missing element.js for project component "${spec.name}" at ${elementPath}`,
+      );
+    }
+
+    project.push(spec);
+  }
+
+  return composeVocabulary(project);
+}
+
+export async function loadVocabulary(siteRoot?: string): Promise<DocloopVocabulary> {
+  if (!siteRoot) return CORE_VOCABULARY;
+  const componentsRoot = path.join(path.resolve(siteRoot), 'docloop', 'components');
+  let entries: fsSync.Dirent[];
+  try {
+    entries = await fs.readdir(componentsRoot, { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      return CORE_VOCABULARY;
+    }
+    throw err;
+  }
+
+  const dirs = entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  const project: ProjectComponentSpec[] = [];
+  const seenProjectNames = new Set<string>();
+
+  for (const dirName of dirs) {
+    const componentDir = path.join(componentsRoot, dirName);
+    const componentJsonPath = path.join(componentDir, 'component.json');
+    let rawJson: string;
+    try {
+      rawJson = await fs.readFile(componentJsonPath, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new Error(
+          `Missing component.json for project component "${dirName}" at ${componentJsonPath}`,
+        );
+      }
+      throw err;
+    }
+
+    const parsedJson = parseComponentJsonString(rawJson, componentJsonPath);
+    const elementPath = path.join(componentDir, 'element.js');
+    const styleCandidate = path.join(componentDir, 'style.css');
+    let stylePath: string | undefined;
+    try {
+      const st = await fs.stat(styleCandidate);
+      if (st.isFile()) stylePath = styleCandidate;
+    } catch {
+      stylePath = undefined;
+    }
+
+    const spec = buildProjectComponentSpec(
+      parsedJson,
+      { componentDir, componentJsonPath, elementPath, stylePath },
+      seenProjectNames,
+    );
+
+    try {
+      const st = await fs.stat(elementPath);
+      if (!st.isFile()) {
+        throw new Error(`element.js is not a file at ${elementPath}`);
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new Error(
+          `Missing element.js for project component "${spec.name}" at ${elementPath}`,
+        );
+      }
+      throw err;
+    }
+
+    project.push(spec);
+  }
+
+  return composeVocabulary(project);
+}
+
 function fencedMarkdownBlock(source: string): string {
   const fence = source.includes('```') ? '````' : '```';
   return `${fence}markdown\n${source}\n${fence}`;
 }
 
+function formatDirectiveMarkdownLines(spec: ComposedDirectiveSpec): string[] {
+  const lines: string[] = [];
+  const tagNote = isProjectComponentSpec(spec) ? ` · 自定义标签 \`<${spec.tagName}>\`` : '';
+  lines.push(`### \`${spec.name}\`（${spec.kind}${tagNote}）`);
+  lines.push('');
+  lines.push(`- **语法**：\`${spec.syntax}\``);
+  lines.push(`- **用途**：${spec.summary}`);
+  lines.push(
+    `- **标签**：${spec.label.required ? '必填' : '可选'}（${spec.label.description}）`,
+  );
+  if (spec.attrs.length > 0) {
+    lines.push('- **属性**：');
+    for (const attr of spec.attrs) {
+      const req = attr.required ? '必填' : '可选';
+      const def = attr.defaultValue ? `，默认 \`${attr.defaultValue}\`` : '';
+      lines.push(`  - \`${attr.syntax}\`（${req}${def}）：${attr.description}`);
+    }
+  }
+  lines.push(`- **文本等价**：${spec.textEquivalent}`);
+  lines.push(`- **校验规则**：${spec.checkRule}`);
+  lines.push('');
+  lines.push(fencedMarkdownBlock(spec.exampleSource));
+  lines.push('');
+  return lines;
+}
+
 /**
- * Generates compact component reference markdown for SKILL.md (single source of truth).
+ * Generates compact component reference markdown for SKILL.md (core authority).
  */
 export function generateSkillReferenceMarkdown(): string {
   const lines: string[] = [
@@ -244,26 +587,7 @@ export function generateSkillReferenceMarkdown(): string {
     '',
   ];
   for (const spec of DIRECTIVE_VOCABULARY) {
-    lines.push(`### \`${spec.name}\`（${spec.kind}）`);
-    lines.push('');
-    lines.push(`- **语法**：\`${spec.syntax}\``);
-    lines.push(`- **用途**：${spec.summary}`);
-    lines.push(
-      `- **标签**：${spec.label.required ? '必填' : '可选'}（${spec.label.description}）`,
-    );
-    if (spec.attrs.length > 0) {
-      lines.push('- **属性**：');
-      for (const attr of spec.attrs) {
-        const req = attr.required ? '必填' : '可选';
-        const def = attr.defaultValue ? `，默认 \`${attr.defaultValue}\`` : '';
-        lines.push(`  - \`${attr.syntax}\`（${req}${def}）：${attr.description}`);
-      }
-    }
-    lines.push(`- **文本等价**：${spec.textEquivalent}`);
-    lines.push(`- **校验规则**：${spec.checkRule}`);
-    lines.push('');
-    lines.push(fencedMarkdownBlock(spec.exampleSource));
-    lines.push('');
+    lines.push(...formatDirectiveMarkdownLines(spec));
   }
   lines.push('### `mermaid`（代码围栏）');
   lines.push('');
@@ -272,5 +596,41 @@ export function generateSkillReferenceMarkdown(): string {
   lines.push('');
   lines.push(fencedMarkdownBlock(MERMAID_SPEC.syntax));
   lines.push('');
+  return lines.join('\n');
+}
+
+/**
+ * Generates markdown documentation for a composed vocabulary (core + project components).
+ */
+export function generateVocabularyMarkdown(vocabulary: DocloopVocabulary): string {
+  const lines: string[] = [
+    '# docloop 组件词表',
+    '',
+    `核心指令 ${vocabulary.core.length} 个，项目自定义指令 ${vocabulary.project.length} 个。`,
+    '',
+    '## 核心指令（Core）',
+    '',
+  ];
+  for (const spec of vocabulary.core) {
+    lines.push(...formatDirectiveMarkdownLines(spec));
+  }
+  lines.push('### `mermaid`（代码围栏）');
+  lines.push('');
+  lines.push(`- **用途**：${MERMAID_SPEC.summary}`);
+  lines.push(`- **校验规则**：${MERMAID_SPEC.checkRule}`);
+  lines.push('');
+  lines.push(fencedMarkdownBlock(MERMAID_SPEC.syntax));
+  lines.push('');
+
+  lines.push('## 项目自定义组件（Project Components）');
+  lines.push('');
+  if (vocabulary.project.length === 0) {
+    lines.push('_当前项目尚未定义自定义组件（可通过 `docloop component new <name>` 创建）。_');
+    lines.push('');
+  } else {
+    for (const spec of vocabulary.project) {
+      lines.push(...formatDirectiveMarkdownLines(spec));
+    }
+  }
   return lines.join('\n');
 }

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { glob } from 'tinyglobby';
 import { parseDoc, type ParsedDoc } from './doc-model.js';
+import { loadVocabulary, type DocloopVocabulary } from './vocabulary.js';
 import {
   assertSafePathWithinRoot,
   listFeedbackDocIds,
@@ -26,6 +27,7 @@ export interface LoadedProject {
   docsDir: string;
   publicDir: string;
   feedbackDir: string;
+  vocabulary: DocloopVocabulary;
   docs: LoadedDoc[];
   docsById: Map<string, LoadedDoc>;
   orphanFeedbackLogs: Array<{ docId: string; feedback: FoldedFeedback & { errors: string[] } }>;
@@ -92,6 +94,7 @@ export async function loadSingleDoc(
   if (!docId || docId.split('/').some((s) => !s || s === '.' || s === '..')) {
     return null;
   }
+  const vocabulary = await loadVocabulary(siteRoot);
 
   for (const ext of DOC_EXTENSIONS) {
     const candidate = path.resolve(docsDir, `${docId}.${ext}`);
@@ -101,7 +104,7 @@ export async function loadSingleDoc(
       if (!stat.isFile() || stat.isSymbolicLink()) continue;
       const raw = await fs.readFile(candidate, 'utf8');
       const relPath = path.relative(docsDir, candidate).replace(/\\/g, '/');
-      const parsed = parseDoc(raw, { id: docId, path: candidate });
+      const parsed = parseDoc(raw, { id: docId, path: candidate, vocabulary });
       const feedback = await readDocFeedback(feedbackDir, docId, parsed.anchors);
       return {
         feedbackDir,
@@ -128,6 +131,7 @@ export async function loadProject(siteRootInput: string): Promise<LoadedProject>
   const docsDir = path.join(siteRoot, 'src/content/docs');
   const publicDir = path.join(siteRoot, 'public');
   const feedbackDir = path.join(siteRoot, '.docloop/feedback');
+  const vocabulary = await loadVocabulary(siteRoot);
 
   let docFiles: string[] = [];
   try {
@@ -156,7 +160,7 @@ export async function loadProject(siteRootInput: string): Promise<LoadedProject>
     if (stat.isSymbolicLink()) continue;
     const relPath = path.relative(docsDir, filePath).replace(/\\/g, '/');
     const id = docIdFromFilePath(filePath, docsDir);
-    const parsed = parseDoc(raw, { id, path: filePath });
+    const parsed = parseDoc(raw, { id, path: filePath, vocabulary });
     const feedback = await readDocFeedback(feedbackDir, id, parsed.anchors);
     const isDraftDir = id === 'drafts' || id.startsWith('drafts/');
     const loaded: LoadedDoc = {
@@ -186,6 +190,7 @@ export async function loadProject(siteRootInput: string): Promise<LoadedProject>
     docsDir,
     publicDir,
     feedbackDir,
+    vocabulary,
     docs,
     docsById,
     orphanFeedbackLogs,

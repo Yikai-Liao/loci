@@ -25,6 +25,7 @@ import {
   readDocFeedback,
 } from './feedback.js';
 import { resolveTheme, type ResolvedTheme } from './theme-contract.js';
+import { loadVocabularySync, type DocloopVocabulary } from './vocabulary.js';
 
 export interface DocloopPluginOptions {
   repo?: DocloopRepoConfig;
@@ -37,6 +38,8 @@ export type DocloopSnapshot = Awaited<ReturnType<typeof readSnapshot>>;
 
 const VIRTUAL_MODULE_ID = 'virtual:docloop/data';
 const RESOLVED_VIRTUAL_MODULE_ID = `\0${VIRTUAL_MODULE_ID}`;
+const VIRTUAL_COMPONENTS_ID = 'virtual:docloop/components';
+const RESOLVED_VIRTUAL_COMPONENTS_ID = `\0${VIRTUAL_COMPONENTS_ID}`;
 
 function getPackageRoot(): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -249,10 +252,15 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
         const pkgRoot = getPackageRoot();
         const setupSiteRoot = fileURLToPath(starlightAstroConfig.root);
         const resolvedTheme: ResolvedTheme = resolveTheme(setupSiteRoot, pkgRoot, options.theme);
+        const initialVocabulary = loadVocabularySync(setupSiteRoot);
+        const projectStyleEntries = initialVocabulary.project
+          .map((spec) => spec.stylePath)
+          .filter((p): p is string => Boolean(p));
         const kitCssPath = path.join(pkgRoot, 'src/styles/kit.css');
 
         const customCss = [
           ...resolvedTheme.customCssEntries,
+          ...projectStyleEntries,
           ...(config.customCss ?? []),
         ];
         updateConfig({ customCss });
@@ -264,8 +272,18 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
 
         let decisionHrefDirty = true;
         let decisionHrefCache = new Map<string, string>();
-        let cachedSiteRoot = '';
+        let cachedSiteRoot = setupSiteRoot;
         let cachedBaseUrl: string | undefined;
+        let vocabularyDirty = false;
+        let cachedVocabulary: DocloopVocabulary = initialVocabulary;
+
+        const getVocabulary = (): DocloopVocabulary => {
+          if (vocabularyDirty && cachedSiteRoot) {
+            cachedVocabulary = loadVocabularySync(cachedSiteRoot);
+            vocabularyDirty = false;
+          }
+          return cachedVocabulary;
+        };
 
         const resolveDecisionHref = (decisionId: string): string | undefined => {
           if (!cachedSiteRoot) return undefined;
@@ -306,6 +324,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       locale,
                       base: astroConfig.base,
                       resolveDecisionHref,
+                      vocabulary: getVocabulary(),
                     };
                   }),
                 );
@@ -327,6 +346,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       }
                     },
                     resolveDecisionHref,
+                    getVocabulary,
                   },
                 ]);
               } else {
@@ -347,6 +367,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                             }
                           },
                           resolveDecisionHref,
+                          getVocabulary,
                         },
                       ],
                     ],
@@ -361,7 +382,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                 prerender: true,
               });
 
-              injectScript('page', "import 'docloop/client';");
+              injectScript('page', "import 'docloop/client';\nimport 'virtual:docloop/components';");
 
               updateAstroConfig({
                 vite: {
@@ -374,8 +395,39 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       name: 'vite-plugin-docloop-data',
                       resolveId(id) {
                         if (id === VIRTUAL_MODULE_ID) return RESOLVED_VIRTUAL_MODULE_ID;
+                        if (id === VIRTUAL_COMPONENTS_ID) return RESOLVED_VIRTUAL_COMPONENTS_ID;
                       },
                       async load(id) {
+                        if (id === RESOLVED_VIRTUAL_COMPONENTS_ID) {
+                          const vocab = getVocabulary();
+                          if (vocab.project.length === 0) {
+                            return 'export {};';
+                          }
+                          const entries = vocab.project
+                            .map(
+                              (spec) =>
+                                `  { tag: ${JSON.stringify(spec.tagName)}, load: () => import(${JSON.stringify(spec.elementPath)}) }`,
+                            )
+                            .join(',\n');
+                          return [
+                            `const DOCLOOP_COMPONENT_LOADERS = [\n${entries}\n];`,
+                            'async function hydrateDocloopComponents() {',
+                            '  for (const entry of DOCLOOP_COMPONENT_LOADERS) {',
+                            '    if (document.querySelector(entry.tag)) {',
+                            '      await entry.load();',
+                            '    }',
+                            '  }',
+                            '}',
+                            "if (typeof document !== 'undefined') {",
+                            "  if (document.readyState === 'loading') {",
+                            "    document.addEventListener('DOMContentLoaded', () => void hydrateDocloopComponents(), { once: true });",
+                            '  } else {',
+                            '    void hydrateDocloopComponents();',
+                            '  }',
+                            "  document.addEventListener('astro:page-load', () => void hydrateDocloopComponents());",
+                            '}',
+                          ].join('\n');
+                        }
                         if (id !== RESOLVED_VIRTUAL_MODULE_ID) return;
                         const defaultLocaleKey = config.defaultLocale ?? 'root';
                         const configuredLocale = config.locales?.[defaultLocaleKey];
@@ -402,7 +454,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       configureServer(server) {
                         const feedbackDir = path.join(siteRoot, '.docloop/feedback');
                         const docsDir = path.join(siteRoot, 'src/content/docs');
-                        const watchTargets = [feedbackDir, docsDir];
+                        const componentsDir = path.join(siteRoot, 'docloop/components');
+                        const watchTargets = [feedbackDir, docsDir, componentsDir];
                         if (!resolvedTheme.isBuiltin) {
                           watchTargets.push(resolvedTheme.dir);
                         }
@@ -411,9 +464,17 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                           if (changedPath.startsWith(docsDir)) {
                             decisionHrefDirty = true;
                           }
+                          if (changedPath.startsWith(componentsDir)) {
+                            vocabularyDirty = true;
+                            const compMod = server.moduleGraph.getModuleById(
+                              RESOLVED_VIRTUAL_COMPONENTS_ID,
+                            );
+                            if (compMod) server.moduleGraph.invalidateModule(compMod);
+                          }
                           if (
                             changedPath.startsWith(feedbackDir) ||
-                            changedPath.startsWith(docsDir)
+                            changedPath.startsWith(docsDir) ||
+                            changedPath.startsWith(componentsDir)
                           ) {
                             const mod = server.moduleGraph.getModuleById(
                               RESOLVED_VIRTUAL_MODULE_ID,

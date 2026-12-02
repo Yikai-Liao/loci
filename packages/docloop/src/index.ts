@@ -8,11 +8,26 @@ export type { DocloopFrontmatter, DocloopStatus, DocloopKind } from './schema.js
 export {
   DIRECTIVE_VOCABULARY,
   DIRECTIVE_BY_NAME,
+  STARLIGHT_ASIDE_NAMES,
+  CORE_VOCABULARY,
   MERMAID_SPEC,
+  isProjectComponentSpec,
+  loadVocabulary,
+  loadVocabularySync,
+  projectComponentJsonSchema,
   generateSkillReferenceMarkdown,
+  generateVocabularyMarkdown,
 } from './vocabulary.js';
 export { generateSiteReferenceBody, renderReferenceExampleHtml } from './reference.js';
-export type { DirectiveSpec, DirectiveAttrSpec, DirectiveKind } from './vocabulary.js';
+export type {
+  DirectiveSpec,
+  DirectiveAttrSpec,
+  DirectiveKind,
+  ProjectComponentJson,
+  ProjectComponentSpec,
+  ComposedDirectiveSpec,
+  DocloopVocabulary,
+} from './vocabulary.js';
 
 export { remarkDocloop, satteriDocloopPlugin, buildDirectiveElement, buildMermaidElement } from './remark.js';
 export type { DocloopRemarkOptions, DocloopRepoConfig } from './remark.js';

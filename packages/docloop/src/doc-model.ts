@@ -9,7 +9,11 @@ import GithubSlugger from 'github-slugger';
 import { parse as parseYaml } from 'yaml';
 import type { Root, Content, Heading, List, Paragraph, Code } from 'mdast';
 import { docloopSchema, type DocloopFrontmatter } from './schema.js';
-import { DIRECTIVE_BY_NAME } from './vocabulary.js';
+import {
+  CORE_VOCABULARY,
+  STARLIGHT_ASIDE_NAMES,
+  type DocloopVocabulary,
+} from './vocabulary.js';
 
 export interface DocHeading {
   depth: number;
@@ -59,6 +63,12 @@ export interface DocBlock {
   line: number;
 }
 
+export interface DocUnknownDirective {
+  name: string;
+  nodeType: 'containerDirective' | 'leafDirective';
+  line: number;
+}
+
 export interface ParsedDoc {
   id: string;
   path: string;
@@ -69,6 +79,7 @@ export interface ParsedDoc {
   frontmatterErrors: string[];
   headings: DocHeading[];
   blocks: DocBlock[];
+  unknownDirectives: DocUnknownDirective[];
   asks: DocAsk[];
   decisions: DocDecision[];
   embeds: DocEmbed[];
@@ -195,7 +206,12 @@ export const docMarkdownProcessor = unified()
   .use(remarkGfm)
   .use(remarkDirective);
 
-export function parseDoc(raw: string, opts: { id: string; path: string }): ParsedDoc {
+export function parseDoc(
+  raw: string,
+  opts: { id: string; path?: string; vocabulary?: DocloopVocabulary },
+): ParsedDoc {
+  const vocabulary = opts.vocabulary ?? CORE_VOCABULARY;
+  const docPath = opts.path ?? opts.id;
   const tree = docMarkdownProcessor.parse(raw) as Root;
   docMarkdownProcessor.runSync(tree);
 
@@ -252,6 +268,7 @@ export function parseDoc(raw: string, opts: { id: string; path: string }): Parse
   const slugger = new GithubSlugger();
   const headings: DocHeading[] = [];
   const blocks: DocBlock[] = [];
+  const unknownDirectives: DocUnknownDirective[] = [];
   const asks: DocAsk[] = [];
   const decisions: DocDecision[] = [];
   const embeds: DocEmbed[] = [];
@@ -295,7 +312,16 @@ export function parseDoc(raw: string, opts: { id: string; path: string }): Parse
     }
 
     if (!isDirectiveNode(node) || node.type === 'textDirective') return;
-    if (!DIRECTIVE_BY_NAME.has(node.name)) return;
+    if (!vocabulary.byName.has(node.name)) {
+      if (!STARLIGHT_ASIDE_NAMES.has(node.name)) {
+        unknownDirectives.push({
+          name: node.name,
+          nodeType: node.type,
+          line: node.position?.start?.line ?? 1,
+        });
+      }
+      return;
+    }
 
     const line = node.position?.start?.line ?? 1;
     const attrs = { ...(node.attributes ?? {}) };
@@ -348,7 +374,7 @@ export function parseDoc(raw: string, opts: { id: string; path: string }): Parse
 
   return {
     id: opts.id,
-    path: opts.path,
+    path: docPath,
     raw,
     rawFrontmatter,
     frontmatter,
@@ -356,6 +382,7 @@ export function parseDoc(raw: string, opts: { id: string; path: string }): Parse
     frontmatterErrors,
     headings,
     blocks,
+    unknownDirectives,
     asks,
     decisions,
     embeds,

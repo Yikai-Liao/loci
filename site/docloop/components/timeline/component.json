@@ -1,0 +1,19 @@
+{
+  "name": "timeline",
+  "kind": "container",
+  "label": {
+    "required": false,
+    "description": "时间线标题（例如：里程碑演进时间线）"
+  },
+  "attrs": [
+    {
+      "name": "order",
+      "required": false,
+      "values": ["asc", "desc"],
+      "description": "时间展示顺序：asc 正序（默认）或 desc 倒序"
+    }
+  ],
+  "description": "以手绘纵向时间轴呈现迭代里程碑与关键事件，无 JS 时优雅回退为有序/无序清单。",
+  "textEquivalent": "列表项格式为 `- 日期 — 事件描述`（例如 `- 2026-12-01 — 完成 M0-M5 闭环`），Agent 可直接读取每条日期与事件。",
+  "example": ":::timeline[v0.1 演进时间线]{order=asc}\n- 2026-11-30 — 完成核心词表与评审闭环\n- 2026-12-02 — 落地主题契约与手绘白板样式\n:::"
+}

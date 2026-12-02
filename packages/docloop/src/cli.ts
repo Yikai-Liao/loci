@@ -15,6 +15,12 @@ import { findRepoRoot, loadProject, resolveSiteRoot } from './project.js';
 import { checkProject } from './check.js';
 import { promoteDoc } from './promote.js';
 import { BUILTIN_THEMES, isBuiltinTheme } from './theme-contract.js';
+import {
+  DIRECTIVE_BY_NAME,
+  STARLIGHT_ASIDE_NAMES,
+  generateVocabularyMarkdown,
+  loadVocabulary,
+} from './vocabulary.js';
 
 function getPackageRoot(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -74,6 +80,9 @@ function printHelp(): void {
   docloop resolve <feedback-id> [--note "..."]   标记某条反馈为已处理（追加 resolve 事件）
   docloop check [--json]                         检查指令完整性、legacy 遗留与草稿寿命
   docloop promote <doc-id> --to <dir/slug>       门禁通过后将草稿归档为稳定文档
+  docloop components [--json] [--dir <dir>]      输出当前项目完整组件词表（核心 + 自定义）
+  docloop component new <name> [--kind container|leaf] [--dir <dir>]
+                                                 生成自定义指令组件骨架
   docloop theme init [--from sketch|plain] [--dir docloop-theme] [--site <dir>]
                                                  复制内置主题作为自定义主题起点
 `);
@@ -576,6 +585,157 @@ async function cmdTheme(
   return 0;
 }
 
+const COMPONENT_NAME_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+async function cmdComponents(flags: Record<string, string | boolean>, cwd: string): Promise<number> {
+  const siteRoot = await resolveSiteRoot(getStringFlag(flags, 'dir'), cwd);
+  const vocabulary = await loadVocabulary(siteRoot);
+  if (flags.json) {
+    console.log(
+      JSON.stringify(
+        {
+          core: vocabulary.core,
+          project: vocabulary.project.map((spec) => ({
+            name: spec.name,
+            kind: spec.kind,
+            tagName: spec.tagName,
+            syntax: spec.syntax,
+            summary: spec.summary,
+            label: spec.label,
+            attrs: spec.attrs,
+            textEquivalent: spec.textEquivalent,
+            checkRule: spec.checkRule,
+            exampleSource: spec.exampleSource,
+            componentDir: path.relative(siteRoot, spec.componentDir).replace(/\\/g, '/'),
+            hasStyle: Boolean(spec.stylePath),
+          })),
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+  console.log(generateVocabularyMarkdown(vocabulary));
+  return 0;
+}
+
+async function cmdComponent(
+  positionals: string[],
+  flags: Record<string, string | boolean>,
+  cwd: string,
+): Promise<number> {
+  const sub = positionals[0];
+  const rawName = positionals[1];
+  if (sub !== 'new' || !rawName) {
+    console.error(
+      '错误：用法为 `docloop component new <name> [--kind container|leaf] [--dir <site>]`',
+    );
+    return 1;
+  }
+  const name = rawName.trim();
+  if (!COMPONENT_NAME_RE.test(name)) {
+    console.error(
+      `错误：组件名 "${name}" 必须为小写 kebab-case（例如 timeline、arch-card）。`,
+    );
+    return 1;
+  }
+  if (DIRECTIVE_BY_NAME.has(name) || STARLIGHT_ASIDE_NAMES.has(name)) {
+    console.error(`错误：组件名 "${name}" 与内置指令冲突，请换用其他名称。`);
+    return 1;
+  }
+
+  const kindRaw = getStringFlag(flags, 'kind') ?? 'container';
+  if (kindRaw !== 'container' && kindRaw !== 'leaf') {
+    console.error(`错误：--kind 仅支持 container 或 leaf（收到 "${kindRaw}"）。`);
+    return 1;
+  }
+
+  const siteRoot = await resolveSiteRoot(getStringFlag(flags, 'dir'), cwd);
+  const componentsRoot = path.join(siteRoot, 'docloop', 'components');
+  const targetDir = path.join(componentsRoot, name);
+  await assertSafePathWithinRoot(siteRoot, targetDir);
+
+  if (await exists(targetDir)) {
+    console.error(`错误：目录已存在 ${targetDir}，已中止以避免覆盖。`);
+    return 1;
+  }
+
+  const tagName = `docloop-x-${name}`;
+  const classPrefix = `docloop-x-${name}`;
+  const syntaxPrefix = kindRaw === 'container' ? ':::' : '::';
+  const example =
+    kindRaw === 'container'
+      ? `${syntaxPrefix}${name}[示例标题]\n- 条目一：补充关键说明\n- 条目二：补充验证依据\n:::`
+      : `${syntaxPrefix}${name}[示例标题]`;
+
+  const componentJson = {
+    name,
+    kind: kindRaw,
+    label: {
+      required: true,
+      description: '组件卡片标题（显示于头部并作为纯文本回退标题）',
+    },
+    attrs: [],
+    description: `项目自定义 ${name} 组件。`,
+    textEquivalent:
+      kindRaw === 'container'
+        ? `以标题和列表/段落形式表达 ${name} 结构化内容。`
+        : `以行内或单块摘要形式展示 ${name} 标签信息。`,
+    example,
+  };
+
+  const elementJs = `const TAG = '${tagName}';
+
+class DocloopCustom${name
+    .split('-')
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join('')}Element extends HTMLElement {
+  connectedCallback() {
+    if (this.dataset.upgraded === 'true') return;
+    this.dataset.upgraded = 'true';
+    this.classList.add('${classPrefix}--ready');
+  }
+}
+
+if (typeof customElements !== 'undefined' && !customElements.get(TAG)) {
+  customElements.define(TAG, DocloopCustom${name
+    .split('-')
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join('')}Element);
+}
+`;
+
+  const styleCss = `/* Custom styles for <${tagName}> using docloop theme tokens */
+${tagName}.${classPrefix} {
+  border-color: var(--dl-border-strong);
+  background: var(--dl-surface);
+  border-radius: var(--dl-radius-sm);
+}
+
+${tagName}.${classPrefix}[data-upgraded='true'] .docloop-x__eyebrow {
+  color: var(--dl-accent);
+}
+`;
+
+  await fs.mkdir(targetDir, { recursive: true });
+  await writeExclusiveFile(
+    path.join(targetDir, 'component.json'),
+    `${JSON.stringify(componentJson, null, 2)}\n`,
+  );
+  await writeExclusiveFile(path.join(targetDir, 'element.js'), elementJs);
+  await writeExclusiveFile(path.join(targetDir, 'style.css'), styleCss);
+
+  console.log(`✓ 已生成自定义组件：${targetDir}`);
+  console.log(`  - ${path.join(targetDir, 'component.json')}`);
+  console.log(`  - ${path.join(targetDir, 'element.js')}`);
+  console.log(`  - ${path.join(targetDir, 'style.css')}`);
+  console.log(`\n在 Markdown 中使用：`);
+  console.log(example);
+  console.log(`\n运行 \`npx docloop components\` 或 \`npx docloop check\` 验证词表与用法。`);
+  return 0;
+}
+
 export async function runCli(argv: string[], cwd = process.cwd()): Promise<number> {
   const { command, positionals, flags } = parseArgs(argv);
   if (!command || flags.help) {
@@ -596,6 +756,10 @@ export async function runCli(argv: string[], cwd = process.cwd()): Promise<numbe
       return cmdCheck(flags, cwd);
     case 'promote':
       return cmdPromote(positionals, flags, cwd);
+    case 'components':
+      return cmdComponents(flags, cwd);
+    case 'component':
+      return cmdComponent(positionals, flags, cwd);
     case 'theme':
       return cmdTheme(positionals, flags, cwd);
     default:

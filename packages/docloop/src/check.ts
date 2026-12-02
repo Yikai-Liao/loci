@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { glob } from 'tinyglobby';
 import type { LoadedDoc, LoadedProject } from './project.js';
-import { DIRECTIVE_BY_NAME } from './vocabulary.js';
+import { CORE_VOCABULARY, STARLIGHT_ASIDE_NAMES } from './vocabulary.js';
 import { detectCustomThemeDir, validateThemeDirectory } from './theme-contract.js';
 
 export type CheckSeverity = 'error' | 'warning';
@@ -178,9 +178,11 @@ export async function checkProject(
       }
     }
 
+    const vocabulary = project.vocabulary ?? CORE_VOCABULARY;
+
     // 5b. Generic vocabulary-driven directive contract check (D2)
     for (const block of doc.blocks) {
-      const spec = DIRECTIVE_BY_NAME.get(block.kind);
+      const spec = vocabulary.byName.get(block.kind);
       if (!spec) continue;
       const expectedNodeType = spec.kind === 'leaf' ? 'leafDirective' : 'containerDirective';
       if (block.nodeType !== expectedNodeType) {
@@ -233,6 +235,18 @@ export async function checkProject(
           }
         }
       }
+    }
+
+    // 5c. Unknown directive warning (ITEM B)
+    for (const unknown of doc.unknownDirectives) {
+      if (STARLIGHT_ASIDE_NAMES.has(unknown.name)) continue;
+      issues.push({
+        severity: 'warning',
+        rule: 'directive/unknown',
+        doc: doc.id,
+        line: unknown.line,
+        message: `未识别指令 "${unknown.name}"（define docloop/components/${unknown.name}/ or use ::embed）。`,
+      });
     }
 
     // 6. :::ask rules
@@ -290,7 +304,7 @@ export async function checkProject(
 
     // 7. :::decision rules (driven by vocabulary values)
     const allowedDecisionStatuses = new Set(
-      DIRECTIVE_BY_NAME.get('decision')?.attrs.find((a) => a.name === 'status')?.values ?? [
+      vocabulary.byName.get('decision')?.attrs.find((a) => a.name === 'status')?.values ?? [
         'proposed',
         'accepted',
         'superseded',

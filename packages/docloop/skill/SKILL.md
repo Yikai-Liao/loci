@@ -77,6 +77,21 @@ description: >-
   3. 同时维护 `docloop-theme/tokens.css` 中的浅色（`:root`）与暗色（`@media (prefers-color-scheme: dark)` 与 `:root[data-theme='dark']`）全量 `--dl-*` 变量（保持所有契约变量完整，且**不要在 `tokens.css` 内写 `@import`**；字体引入放到同目录 `fonts.css`，额外装饰放到 `skin.css`）；
   4. 执行 `npx docloop check` 确认 `theme/missing-token` 与 `theme/tokens-import-forbidden` 均为 `0 warnings`。
 
+## 表达阶梯与项目自定义组件（Expression Ladder）
+
+撰写文档前，先运行 `npx docloop components` 查看当前项目已定义的完整指令词表（核心指令 + 项目自定义组件）。按表达成本由低到高选择载体：
+
+1. **Markdown / Mermaid（默认首选）**：列表、表格与 `mermaid` 流程图能说清的内容，不升级重型组件。
+2. **少量内联 HTML / SVG 标注**：局部高亮（`<mark>`）、折叠细节（`<details>`）或简单红笔示意。
+3. **一次性交互画布（`::embed`）**：只出现一次的原型、状态机或复杂可视化，写入 `public/embeds/<doc-id>/` 并用 `::embed[文字摘要]{src="/embeds/<doc-id>/x.html"}` 嵌入。
+4. **项目级自定义组件（`docloop/components/<name>/`）**：当某类表达模式在项目里**第二次被复用**，或用户明确要求抽成可复用组件时，执行 `npx docloop component new <name>`（或 `--kind leaf`）生成组件骨架：
+   - 必须定义 `component.json`（含 `name`、`kind`、`label`、`attrs`、`description`、`textEquivalent`、`example`）与 `element.js`（无框架 Web Component，在服务端渲染的标题/子内容 HTML 上渐进增强，禁用 JS 时纯文本仍完整可读），可选 `style.css`（使用 `--dl-*` 变量保持明暗主题一致）；
+   - 站点仅在页面实际出现 `<docloop-x-<name>>` 时懒加载对应的 `element.js`，未使用的页面零加载开销；
+   - 命名不得与核心指令或 Starlight 内置 aside（`note`/`tip`/`caution`/`danger`）冲突。
+5. **提议沉淀回核心词表**：若某个项目组件在多个仓库被证明是通用刚需，可在复盘文档中提议将其升格为 `docloop` 核心指令。
+
+> **安全边界（Trust Model）**：`docloop/components/*` 作为项目仓库受审代码随站点主文档脚本执行，可自由读取宿主 `--dl-*` 样式上下文；`::embed` 则以 `sandbox="allow-scripts"` 在独立 iframe 中隔离运行（不可访问宿主 DOM/Storage），适合承载快速试错的一次性交互原型。
+
 ## 组件参考
 
 <!-- DOCLOOP:REFERENCE:START -->

@@ -1,0 +1,68 @@
+/* Hand-drawn / clean token-driven timeline styles */
+docloop-x-timeline.docloop-x-timeline {
+  border-color: var(--dl-border-strong);
+  background: var(--dl-surface);
+  border-radius: var(--dl-radius-sm);
+}
+
+docloop-x-timeline .docloop-x__body ul,
+docloop-x-timeline .docloop-x__body ol {
+  margin: 0.35rem 0 0;
+  padding-left: 1.25rem;
+}
+
+docloop-x-timeline .docloop-x-timeline__list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0 0 0 1.45rem;
+  border-left: 2px dashed var(--dl-border-strong);
+}
+
+docloop-x-timeline .docloop-x-timeline__item {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(6.2rem, auto) minmax(0, 1fr);
+  gap: 0.25rem 0.9rem;
+  align-items: baseline;
+  padding: 0.45rem 0 0.65rem;
+  border-bottom: 1px solid var(--dl-border);
+}
+
+docloop-x-timeline .docloop-x-timeline__item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0.15rem;
+}
+
+docloop-x-timeline .docloop-x-timeline__marker {
+  position: absolute;
+  left: calc(-1.45rem - 6px);
+  top: 0.72rem;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--dl-paper);
+  border: 2px solid var(--dl-accent);
+  box-shadow: 0 0 0 2px var(--dl-surface);
+}
+
+docloop-x-timeline .docloop-x-timeline__date {
+  font-family: var(--dl-font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--dl-accent);
+  white-space: nowrap;
+}
+
+docloop-x-timeline .docloop-x-timeline__event {
+  color: var(--dl-ink);
+  font-size: 0.93rem;
+  line-height: 1.55;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  docloop-x-timeline .docloop-x-timeline__item {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+}

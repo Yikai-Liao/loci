@@ -1,7 +1,11 @@
 import { visit } from 'unist-util-visit';
 import { toString } from 'mdast-util-to-string';
 import type { Root, Content, Paragraph, Code, List, ListItem, Link, Text, InlineCode } from 'mdast';
-import { DIRECTIVE_BY_NAME } from './vocabulary.js';
+import {
+  CORE_VOCABULARY,
+  isProjectComponentSpec,
+  type DocloopVocabulary,
+} from './vocabulary.js';
 
 export interface DocloopRepoConfig {
   url: string;
@@ -14,6 +18,8 @@ export interface DocloopRemarkOptions {
   base?: string;
   resolveLocale?: (filePath: string) => string;
   resolveDecisionHref?: (decisionId: string) => string | undefined;
+  vocabulary?: DocloopVocabulary;
+  getVocabulary?: () => DocloopVocabulary;
 }
 
 function sanitizeEmbedSrc(rawSrc: string): string {
@@ -217,7 +223,9 @@ export function buildDirectiveElement(
   options: DocloopRemarkOptions = {},
   textContentFn?: (n: Content) => string,
 ): CustomMdastNode | undefined {
-  if (!DIRECTIVE_BY_NAME.has(node.name)) return undefined;
+  const vocabulary = options.vocabulary ?? options.getVocabulary?.() ?? CORE_VOCABULARY;
+  const spec = vocabulary.byName.get(node.name);
+  if (!spec) return undefined;
   const attrs = node.attributes ?? {};
   const isEn = (options.locale ?? '').toLowerCase().startsWith('en');
   const { labelText, labelChildren, bodyChildren } = extractLabel(node, textContentFn);
@@ -486,8 +494,40 @@ export function buildDirectiveElement(
       ]);
     }
 
-    default:
-      return undefined;
+    default: {
+      if (!isProjectComponentSpec(spec)) return undefined;
+      const hProps: Record<string, unknown> = {
+        className: `docloop-block docloop-x docloop-x-${spec.name}`,
+        'data-docloop': `x-${spec.name}`,
+      };
+      for (const [rawKey, rawVal] of Object.entries(attrs)) {
+        if (rawVal === undefined || rawVal === null) continue;
+        const cleanKey = rawKey.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        if (!cleanKey) continue;
+        if (cleanKey === 'id') {
+          hProps.id = String(rawVal);
+        }
+        hProps[`data-attr-${cleanKey}`] = String(rawVal);
+      }
+
+      const inner: Array<Content | CustomMdastNode> = [];
+      if (labelChildren.length > 0 || spec.label.required) {
+        inner.push(
+          el('header', { className: 'docloop-block__head docloop-x__head' }, [
+            el('span', { className: 'docloop-eyebrow docloop-x__eyebrow' }, [
+              textNode(spec.name),
+            ]),
+            ...(labelChildren.length > 0
+              ? [el('span', { className: 'docloop-x__label' }, labelChildren)]
+              : []),
+          ]),
+        );
+      }
+      if (spec.kind === 'container' && bodyChildren.length > 0) {
+        inner.push(el('div', { className: 'docloop-x__body' }, bodyChildren));
+      }
+      return el(spec.tagName, hProps, inner);
+    }
   }
 }
 
@@ -542,10 +582,15 @@ function transformChildren(
 export function remarkDocloop(options: DocloopRemarkOptions = {}) {
   return function transformer(tree: Root, file?: { path?: string; history?: string[] }) {
     const filePath = file?.path ?? file?.history?.[0];
-    const effectiveOptions =
-      options.resolveLocale && filePath
-        ? { ...options, locale: options.resolveLocale(String(filePath)) || options.locale }
-        : options;
+    const vocabulary = options.vocabulary ?? options.getVocabulary?.() ?? CORE_VOCABULARY;
+    const effectiveOptions: DocloopRemarkOptions = {
+      ...options,
+      vocabulary,
+      locale:
+        options.resolveLocale && filePath
+          ? options.resolveLocale(String(filePath)) || options.locale
+          : options.locale,
+    };
     tree.children = transformChildren(
       tree.children as Content[],
       effectiveOptions,
