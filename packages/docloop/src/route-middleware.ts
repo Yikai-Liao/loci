@@ -1,2 +1,139 @@
-// Placeholder for M2 Starlight route middleware
-export const onRequest = undefined;
+/// <reference path="./virtual.d.ts" />
+import { defineRouteMiddleware, type StarlightRouteData } from '@astrojs/starlight/route-data';
+import { snapshot as rawSnapshot } from 'virtual:docloop/data';
+import type { DocloopSnapshot } from './integration.js';
+
+const snapshot = rawSnapshot as DocloopSnapshot;
+
+type SidebarEntry = {
+  type: 'link' | 'group';
+  label: string;
+  href?: string;
+  badge?: { text: string; variant: 'note' | 'tip' | 'caution' | 'danger' | 'success' | 'default'; class?: string };
+  entries?: SidebarEntry[];
+};
+
+function docIdFromFilePath(filePath: string | undefined, fallbackId: string): string {
+  if (filePath) {
+    const normalized = filePath.replace(/\\/g, '/');
+    const marker = '/content/docs/';
+    const idx = normalized.indexOf(marker);
+    if (idx !== -1) {
+      const rel = normalized.slice(idx + marker.length).replace(/\.(md|mdx|markdown|mdown|mkdn|mkd|mdwn)$/i, '');
+      if (rel) return rel;
+    }
+    const relPlain = normalized
+      .replace(/^src\/content\/docs\//, '')
+      .replace(/\.(md|mdx|markdown|mdown|mkdn|mkd|mdwn)$/i, '');
+    if (relPlain && relPlain !== normalized) return relPlain;
+  }
+  return fallbackId === '' ? 'index' : fallbackId;
+}
+
+function docIdFromHref(href: string): string {
+  const clean = href.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '');
+  return clean || 'index';
+}
+
+function isEnglishLocale(lang: string | undefined): boolean {
+  return (lang ?? '').toLowerCase().startsWith('en');
+}
+
+function applyBadges(
+  entries: SidebarEntry[],
+  docsById: Map<string, DocloopSnapshot['docs'][number]>,
+  isEn: boolean,
+): void {
+  for (const entry of entries) {
+    if (entry.type === 'group' && Array.isArray(entry.entries)) {
+      applyBadges(entry.entries, docsById, isEn);
+      continue;
+    }
+    if (entry.type === 'link' && entry.href) {
+      const docId = docIdFromHref(entry.href);
+      const docMeta = docsById.get(docId);
+      if (!docMeta) continue;
+      if (entry.badge) continue;
+
+      const pendingSuffix = docMeta.pendingCount > 0 ? ` · ${docMeta.pendingCount}` : '';
+      if (docMeta.status === 'draft') {
+        entry.badge = {
+          text: `${isEn ? 'Draft' : '草稿'}${pendingSuffix}`,
+          variant: 'caution',
+        };
+      } else if (docMeta.status === 'aligned') {
+        entry.badge = {
+          text: `${isEn ? 'Aligned' : '已对齐'}${pendingSuffix}`,
+          variant: 'tip',
+        };
+      } else if (docMeta.status === 'superseded') {
+        entry.badge = {
+          text: isEn ? 'Superseded' : '已替代',
+          variant: 'note',
+        };
+      } else if (docMeta.pendingCount > 0) {
+        entry.badge = {
+          text: String(docMeta.pendingCount),
+          variant: 'caution',
+        };
+      }
+    }
+  }
+}
+
+export const onRequest = defineRouteMiddleware((context) => {
+  const route = (context.locals as { starlightRoute?: StarlightRouteData }).starlightRoute;
+  if (!route) return;
+  const docsById = new Map<string, DocloopSnapshot['docs'][number]>(
+    snapshot.docs.map((d: DocloopSnapshot['docs'][number]) => [d.id, d]),
+  );
+  const isEn = isEnglishLocale(route.lang);
+
+  applyBadges(route.sidebar as unknown as SidebarEntry[], docsById, isEn);
+
+  const docId = docIdFromFilePath(route.entry.filePath, route.entry.id);
+  const currentDoc = docsById.get(docId);
+
+  if (currentDoc && !route.entry.data.banner) {
+    const dashboardHref = snapshot.dashboardRoute || '/docloop/';
+    if (currentDoc.status === 'draft') {
+      route.entry.data.banner = {
+        content: isEn
+          ? `<strong>Draft for review</strong> — ${currentDoc.pendingCount} pending feedback. <a href="${dashboardHref}">Open Review Desk →</a>`
+          : `<strong>方案草稿（待对齐）</strong> — 当前有 ${currentDoc.pendingCount} 条待处理反馈，可在标题或 ask 旁直接批注。<a href="${dashboardHref}">前往评审台 →</a>`,
+      };
+    } else if (currentDoc.status === 'aligned') {
+      route.entry.data.banner = {
+        content: isEn
+          ? `<strong>Aligned</strong> — Ready to implement and promote once remaining feedback (${currentDoc.pendingCount}) is cleared. <a href="${dashboardHref}">Review Desk →</a>`
+          : `<strong>已对齐（待沉淀）</strong> — 剩余 ${currentDoc.pendingCount} 条反馈；实现并清理遗留代码后可通过 <code>docloop promote</code> 归档。<a href="${dashboardHref}">前往评审台 →</a>`,
+      };
+    } else if (currentDoc.status === 'superseded') {
+      route.entry.data.banner = {
+        content: isEn
+          ? `<strong>Superseded</strong> — Kept for historical reference. <a href="${dashboardHref}">View Decision Log →</a>`
+          : `<strong>已替代历史文档</strong> — 该方案已被后续决策替代，仅保留追溯参考。<a href="${dashboardHref}">查看决策台账 →</a>`,
+      };
+    }
+  }
+
+  const pageData = {
+    docId: currentDoc ? currentDoc.id : null,
+    status: currentDoc ? currentDoc.status : 'stable',
+    mode: snapshot.mode,
+    locale: route.lang,
+    dashboardRoute: snapshot.dashboardRoute,
+    anchors: currentDoc ? currentDoc.anchors : [],
+    threads: currentDoc ? currentDoc.threads : [],
+  };
+
+  const safeJson = JSON.stringify(pageData).replace(/</g, '\\u003c');
+  route.head.push({
+    tag: 'script',
+    attrs: {
+      type: 'application/json',
+      id: 'docloop-page-data',
+    },
+    content: safeJson,
+  });
+});

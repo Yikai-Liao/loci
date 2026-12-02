@@ -1,0 +1,88 @@
+/* docloop design tokens — shared by Starlight pages and standalone /docloop/tokens.css embeds */
+:root {
+  --dl-font-serif: 'Newsreader', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif;
+  --dl-font-sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --dl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Editorial paper light palette */
+  --dl-bg: #faf8f3;
+  --dl-surface: #ffffff;
+  --dl-surface-muted: #f2efe7;
+  --dl-surface-raised: #fdfcf9;
+  --dl-ink: #1c1b18;
+  --dl-ink-muted: #5c5850;
+  --dl-ink-subtle: #7e796f;
+  --dl-border: #e0dbd0;
+  --dl-border-strong: #c7c0b2;
+
+  /* Editorial vermilion / terracotta query accent & ink stamps */
+  --dl-accent: #b8442a;
+  --dl-accent-ink: #ffffff;
+  --dl-accent-soft: rgba(184, 68, 42, 0.1);
+  --dl-info: #2d5a7b;
+  --dl-info-soft: rgba(45, 90, 123, 0.1);
+  --dl-success: #256445;
+  --dl-success-soft: rgba(37, 100, 69, 0.1);
+  --dl-warn: #9b5b10;
+  --dl-warn-soft: rgba(155, 91, 16, 0.12);
+  --dl-danger: #a82828;
+  --dl-danger-soft: rgba(168, 40, 40, 0.1);
+
+  --dl-radius: 6px;
+  --dl-radius-sm: 4px;
+  --dl-shadow: 0 1px 3px rgba(28, 27, 24, 0.06), 0 6px 18px rgba(28, 27, 24, 0.05);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --dl-bg: #161513;
+    --dl-surface: #1e1d1a;
+    --dl-surface-muted: #262420;
+    --dl-surface-raised: #292723;
+    --dl-ink: #ece8df;
+    --dl-ink-muted: #b1aba0;
+    --dl-ink-subtle: #8b857a;
+    --dl-border: #35322c;
+    --dl-border-strong: #4a463e;
+
+    --dl-accent: #e0765c;
+    --dl-accent-ink: #161513;
+    --dl-accent-soft: rgba(224, 118, 92, 0.14);
+    --dl-info: #78add4;
+    --dl-info-soft: rgba(120, 173, 212, 0.14);
+    --dl-success: #67b68d;
+    --dl-success-soft: rgba(103, 182, 141, 0.14);
+    --dl-warn: #e0a34f;
+    --dl-warn-soft: rgba(224, 163, 79, 0.14);
+    --dl-danger: #e47171;
+    --dl-danger-soft: rgba(228, 113, 113, 0.15);
+
+    --dl-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+}
+
+:root[data-theme='dark'] {
+  --dl-bg: #161513;
+  --dl-surface: #1e1d1a;
+  --dl-surface-muted: #262420;
+  --dl-surface-raised: #292723;
+  --dl-ink: #ece8df;
+  --dl-ink-muted: #b1aba0;
+  --dl-ink-subtle: #8b857a;
+  --dl-border: #35322c;
+  --dl-border-strong: #4a463e;
+
+  --dl-accent: #e0765c;
+  --dl-accent-ink: #161513;
+  --dl-accent-soft: rgba(224, 118, 92, 0.14);
+  --dl-info: #78add4;
+  --dl-info-soft: rgba(120, 173, 212, 0.14);
+  --dl-success: #67b68d;
+  --dl-success-soft: rgba(103, 182, 141, 0.14);
+  --dl-warn: #e0a34f;
+  --dl-warn-soft: rgba(224, 163, 79, 0.14);
+  --dl-danger: #e47171;
+  --dl-danger-soft: rgba(228, 113, 113, 0.15);
+
+  --dl-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
+}

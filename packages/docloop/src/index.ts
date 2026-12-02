@@ -1,3 +1,7 @@
+export { docloop } from './integration.js';
+export { docloop as default } from './integration.js';
+export type { DocloopPluginOptions, DocloopSnapshot } from './integration.js';
+
 export { docloopSchema, DOCLOOP_STATUSES, DOCLOOP_KINDS } from './schema.js';
 export type { DocloopFrontmatter, DocloopStatus, DocloopKind } from './schema.js';
 

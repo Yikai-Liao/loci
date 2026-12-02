@@ -1,2 +1,905 @@
-// Placeholder for M2 client web components
-export {};
+interface FeedbackThread {
+  id: string;
+  ts: string;
+  doc: string;
+  anchor: string;
+  kind: 'comment' | 'answer';
+  choice?: string;
+  text: string;
+  quote?: string;
+  author: 'reviewer' | 'agent';
+  status: 'open' | 'resolved';
+  orphaned: boolean;
+  resolution?: {
+    id: string;
+    ts: string;
+    text: string;
+    author: 'reviewer' | 'agent';
+  };
+}
+
+interface PageData {
+  docId: string | null;
+  status: string;
+  mode: 'dev' | 'static';
+  locale: string;
+  dashboardRoute: string;
+  anchors: string[];
+  threads: FeedbackThread[];
+}
+
+const RECOMMENDED_RE = /^\((?:推荐|recommended)\)\s*/i;
+
+function readInitialPageData(): PageData | null {
+  const el = document.getElementById('docloop-page-data');
+  if (!el?.textContent) return null;
+  try {
+    return JSON.parse(el.textContent) as PageData;
+  } catch {
+    return null;
+  }
+}
+
+function isEnLocale(locale: string | undefined): boolean {
+  return (locale ?? document.documentElement.lang ?? '').toLowerCase().startsWith('en');
+}
+
+function buildLabels(isEn: boolean) {
+  return isEn
+    ? {
+        commentBtn: 'Comment',
+        commentsCount: (n: number) => `${n} note${n > 1 ? 's' : ''}`,
+        quoteLabel: 'Quoted text',
+        placeholder: 'Write your review feedback, rationale, or question…',
+        submitComment: 'Submit Feedback',
+        copyMd: 'Copy as Markdown',
+        copied: 'Copied',
+        cancel: 'Cancel',
+        submitAnswer: 'Submit Decision',
+        recommended: 'Recommended',
+        askPlaceholder: 'Optional rationale or note…',
+        chooseFirst: 'Select an option first.',
+        enterComment: 'Please write feedback text first.',
+        openBadge: 'Open',
+        resolvedBadge: 'Resolved',
+        orphanBadge: 'Orphaned anchor',
+        resolvedBy: 'Resolved',
+        panelTitle: 'Page Feedback',
+        panelBtn: (pending: number) => (pending > 0 ? `Review (${pending})` : 'Review'),
+        filterPending: 'Pending',
+        filterAll: 'All',
+        copyAllForAgent: 'Copy All Pending Feedback for Agent',
+        noThreads: 'No feedback items yet.',
+        staticHint: 'Static preview mode: copy Markdown to paste into PR / Agent chat.',
+        sourceToggle: 'Mermaid source',
+        expandEmbed: 'Fullscreen',
+      }
+    : {
+        commentBtn: '批注',
+        commentsCount: (n: number) => `${n} 条反馈`,
+        quoteLabel: '引用原文',
+        placeholder: '写下你的评审意见、担忧或修改建议…',
+        submitComment: '提交批注',
+        copyMd: '复制为 Markdown',
+        copied: '已复制',
+        cancel: '取消',
+        submitAnswer: '提交拍板',
+        recommended: '推荐',
+        askPlaceholder: '补充理由或附加条件（可选）…',
+        chooseFirst: '请先选择一个方案。',
+        enterComment: '请先填写批注内容。',
+        openBadge: '待处理',
+        resolvedBadge: '已解决',
+        orphanBadge: '锚点已漂移',
+        resolvedBy: '已处理',
+        panelTitle: '本页反馈清单',
+        panelBtn: (pending: number) => (pending > 0 ? `待处理反馈 (${pending})` : '评审反馈'),
+        filterPending: '仅看待处理',
+        filterAll: '全部',
+        copyAllForAgent: '复制全部待处理反馈给 Agent',
+        noThreads: '当前页面暂无反馈记录。',
+        staticHint: '静态预览模式：可复制为 Markdown 后粘贴至 PR 评论或 Agent 对话。',
+        sourceToggle: '源码',
+        expandEmbed: '全屏',
+      };
+}
+
+class FeedbackStore {
+  pageData: PageData;
+  threads: FeedbackThread[];
+  listeners = new Set<() => void>();
+
+  constructor(initial: PageData) {
+    this.pageData = initial;
+    this.threads = [...(initial.threads ?? [])];
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  notify(): void {
+    for (const fn of this.listeners) fn();
+  }
+
+  setThreads(next: FeedbackThread[]): void {
+    this.threads = next;
+    this.notify();
+  }
+
+  async refresh(): Promise<void> {
+    if (this.pageData.mode !== 'dev' || !this.pageData.docId) return;
+    try {
+      const res = await fetch(
+        `/__docloop/feedback?doc=${encodeURIComponent(this.pageData.docId)}`,
+      );
+      if (!res.ok) return;
+      const body = (await res.json()) as { threads?: FeedbackThread[] };
+      if (Array.isArray(body.threads)) {
+        this.setThreads(body.threads);
+      }
+    } catch {
+      // ignore transient dev fetch failure
+    }
+  }
+
+  async submit(payload: {
+    anchor: string;
+    kind: 'comment' | 'answer';
+    choice?: string;
+    text: string;
+    quote?: string;
+  }): Promise<boolean> {
+    if (this.pageData.mode !== 'dev' || !this.pageData.docId) return false;
+    const res = await fetch('/__docloop/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        doc: this.pageData.docId,
+        ...payload,
+      }),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const body = (await res.json()) as { folded?: { threads?: FeedbackThread[] } };
+    if (Array.isArray(body.folded?.threads)) {
+      this.setThreads(body.folded!.threads);
+    } else {
+      await this.refresh();
+    }
+    return true;
+  }
+}
+
+let activeStore: FeedbackStore | null = null;
+
+function formatAnchorUrl(anchor: string): string {
+  const url = new URL(window.location.href);
+  url.hash = anchor ? `#${anchor}` : '';
+  return url.toString();
+}
+
+function formatSingleMarkdown(opts: {
+  docId: string | null;
+  anchor: string;
+  quote?: string;
+  choice?: string;
+  text: string;
+}): string {
+  const parts: string[] = [];
+  const label = opts.docId ? `${opts.docId}#${opts.anchor}` : `#${opts.anchor}`;
+  parts.push(`### Feedback @ [${label}](${formatAnchorUrl(opts.anchor)})`);
+  if (opts.quote) parts.push(`> ${opts.quote.replace(/\n/g, '\n> ')}`);
+  if (opts.choice) parts.push(`- **Choice**: ${opts.choice}`);
+  if (opts.text) parts.push(`- **Note**: ${opts.text}`);
+  return parts.join('\n');
+}
+
+function formatAllPendingMarkdown(docId: string | null, threads: FeedbackThread[]): string {
+  const pending = threads.filter((t) => t.status === 'open');
+  if (pending.length === 0) return '';
+  const header = `# 待处理文档反馈 · \`${docId ?? document.title}\`\n\n页面：${window.location.href}\n`;
+  const items = pending.map((t, idx) => {
+    const lines: string[] = [];
+    const orphanFlag = t.orphaned ? ' [ORPHANED 锚点已失效]' : '';
+    lines.push(`${idx + 1}. **\`${t.id}\`** (${t.kind}) @ \`#${t.anchor}\`${orphanFlag}`);
+    if (t.choice) lines.push(`   - 选择：${t.choice}`);
+    if (t.quote) lines.push(`   - 引用：> ${t.quote}`);
+    if (t.text) lines.push(`   - 反馈：${t.text}`);
+    return lines.join('\n');
+  });
+  return `${header}\n${items.join('\n\n')}\n`;
+}
+
+async function copyText(text: string, button: HTMLButtonElement, copiedLabel: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  const orig = button.textContent ?? '';
+  button.textContent = copiedLabel;
+  setTimeout(() => {
+    button.textContent = orig;
+  }, 1500);
+}
+
+function renderThreadNodes(
+  container: HTMLElement,
+  threads: FeedbackThread[],
+  labels: ReturnType<typeof buildLabels>,
+): void {
+  container.replaceChildren();
+  if (threads.length === 0) {
+    container.hidden = true;
+    return;
+  }
+  container.hidden = false;
+
+  for (const t of threads) {
+    const item = document.createElement('div');
+    item.className = `docloop-thread ${t.status === 'resolved' ? 'docloop-thread--resolved' : ''}`;
+    item.dataset.feedbackId = t.id;
+    item.dataset.status = t.status;
+
+    const meta = document.createElement('div');
+    meta.className = 'docloop-thread__meta';
+
+    const statusBadge = document.createElement('span');
+    statusBadge.className = `docloop-thread__badge docloop-thread__badge--${t.status}`;
+    statusBadge.textContent = t.status === 'resolved' ? labels.resolvedBadge : labels.openBadge;
+    meta.appendChild(statusBadge);
+
+    if (t.orphaned) {
+      const orphanBadge = document.createElement('span');
+      orphanBadge.className = 'docloop-thread__badge docloop-thread__badge--orphan';
+      orphanBadge.textContent = labels.orphanBadge;
+      meta.appendChild(orphanBadge);
+    }
+
+    const idSpan = document.createElement('span');
+    idSpan.textContent = `${t.author} · ${t.id}`;
+    meta.appendChild(idSpan);
+    item.appendChild(meta);
+
+    if (t.quote) {
+      const q = document.createElement('blockquote');
+      q.className = 'docloop-thread__quote';
+      q.textContent = t.quote;
+      item.appendChild(q);
+    }
+
+    const p = document.createElement('p');
+    p.className = 'docloop-thread__text';
+    p.textContent = t.choice ? `[${t.choice}] ${t.text}` : t.text;
+    item.appendChild(p);
+
+    if (t.resolution) {
+      const resDiv = document.createElement('p');
+      resDiv.className = 'docloop-thread__resolution';
+      resDiv.textContent = `${labels.resolvedBy} (${t.resolution.author}): ${t.resolution.text}`;
+      item.appendChild(resDiv);
+    }
+
+    container.appendChild(item);
+  }
+}
+
+class DocloopAskElement extends HTMLElement {
+  private initialized = false;
+  private unsubscribe?: () => void;
+  private threadsEl?: HTMLElement;
+
+  connectedCallback(): void {
+    if (this.initialized) return;
+    this.initialized = true;
+
+    const store = activeStore;
+    const isEn = isEnLocale(store?.pageData.locale);
+    const labels = buildLabels(isEn);
+    const askId = this.dataset.askId || this.id || 'ask';
+    const body = this.querySelector('.docloop-ask__body');
+    if (!body) return;
+
+    const list = body.querySelector('ul');
+    const options: Array<{ value: string; html: string; recommended: boolean }> = [];
+    if (list) {
+      for (const li of Array.from(list.querySelectorAll(':scope > li'))) {
+        const rawText = (li.textContent ?? '').trim();
+        const recommended = RECOMMENDED_RE.test(rawText);
+        const cleanValue = recommended ? rawText.replace(RECOMMENDED_RE, '').trim() : rawText;
+        options.push({
+          value: cleanValue,
+          html: li.innerHTML,
+          recommended,
+        });
+      }
+      list.remove();
+    }
+
+    const controlsWrap = document.createElement('div');
+    controlsWrap.className = 'docloop-ask__controls';
+
+    const radioGroup = document.createElement('div');
+    radioGroup.className = 'docloop-ask__options';
+    radioGroup.setAttribute('role', 'radiogroup');
+
+    const groupName = `docloop-ask-${askId}`;
+    options.forEach((opt, idx) => {
+      const labelEl = document.createElement('label');
+      labelEl.className = 'docloop-ask__option';
+
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = groupName;
+      input.value = opt.value;
+      if (opt.recommended && idx === 0) input.checked = true;
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'docloop-ask__option-content';
+      textSpan.innerHTML = opt.html;
+      if (opt.recommended) {
+        const rec = document.createElement('span');
+        rec.className = 'docloop-ask__rec';
+        rec.textContent = labels.recommended;
+        textSpan.appendChild(rec);
+      }
+
+      labelEl.append(input, textSpan);
+      radioGroup.appendChild(labelEl);
+    });
+
+    const note = document.createElement('textarea');
+    note.className = 'docloop-ask__note';
+    note.placeholder = labels.askPlaceholder;
+
+    const actions = document.createElement('div');
+    actions.className = 'docloop-ask__actions';
+
+    const statusMsg = document.createElement('span');
+    statusMsg.className = 'docloop-ask__status';
+
+    if (store?.pageData.mode === 'dev' && store.pageData.docId) {
+      const submitBtn = document.createElement('button');
+      submitBtn.type = 'button';
+      submitBtn.className = 'docloop-btn docloop-btn--primary';
+      submitBtn.textContent = labels.submitAnswer;
+      submitBtn.addEventListener('click', async () => {
+        const selected = radioGroup.querySelector<HTMLInputElement>('input[type="radio"]:checked');
+        if (!selected) {
+          statusMsg.textContent = labels.chooseFirst;
+          return;
+        }
+        submitBtn.disabled = true;
+        try {
+          await store.submit({
+            anchor: askId,
+            kind: 'answer',
+            choice: selected.value,
+            text: note.value.trim() || selected.value,
+          });
+          note.value = '';
+          statusMsg.textContent = '';
+        } catch (err) {
+          statusMsg.textContent = err instanceof Error ? err.message : String(err);
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+      actions.appendChild(submitBtn);
+    }
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'docloop-btn';
+    copyBtn.textContent = labels.copyMd;
+    copyBtn.addEventListener('click', () => {
+      const selected = radioGroup.querySelector<HTMLInputElement>('input[type="radio"]:checked');
+      const md = formatSingleMarkdown({
+        docId: store?.pageData.docId ?? null,
+        anchor: askId,
+        choice: selected?.value,
+        text: note.value.trim(),
+      });
+      void copyText(md, copyBtn, labels.copied);
+    });
+    actions.append(copyBtn, statusMsg);
+
+    const threadsEl = document.createElement('div');
+    threadsEl.className = 'docloop-threads';
+    this.threadsEl = threadsEl;
+
+    controlsWrap.append(radioGroup, note, actions, threadsEl);
+    body.appendChild(controlsWrap);
+
+    if (store) {
+      const sync = () => {
+        if (!this.threadsEl) return;
+        const matching = store.threads.filter((t) => t.anchor === askId);
+        renderThreadNodes(this.threadsEl, matching, labels);
+      };
+      sync();
+      this.unsubscribe = store.subscribe(sync);
+    }
+  }
+
+  disconnectedCallback(): void {
+    this.unsubscribe?.();
+  }
+}
+
+class DocloopEmbedElement extends HTMLElement {
+  private observer?: MutationObserver;
+
+  connectedCallback(): void {
+    const iframe = this.querySelector<HTMLIFrameElement>('iframe.docloop-embed__frame');
+    const bar = this.querySelector('.docloop-embed__bar');
+    if (!iframe) return;
+
+    const syncTheme = () => {
+      try {
+        const theme = document.documentElement.dataset.theme;
+        const doc = iframe.contentDocument?.documentElement;
+        if (doc && theme) {
+          doc.dataset.theme = theme;
+        }
+      } catch {
+        // cross-origin guard
+      }
+    };
+
+    iframe.addEventListener('load', syncTheme);
+    this.observer = new MutationObserver(syncTheme);
+    this.observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+
+    if (bar && !bar.querySelector('.docloop-embed__expand')) {
+      const labels = buildLabels(isEnLocale(activeStore?.pageData.locale));
+      const expandBtn = document.createElement('button');
+      expandBtn.type = 'button';
+      expandBtn.className = 'docloop-btn docloop-embed__expand';
+      expandBtn.textContent = labels.expandEmbed;
+      expandBtn.addEventListener('click', () => {
+        if (document.fullscreenElement === this) {
+          void document.exitFullscreen();
+        } else {
+          void this.requestFullscreen?.();
+        }
+      });
+      bar.appendChild(expandBtn);
+    }
+  }
+
+  disconnectedCallback(): void {
+    this.observer?.disconnect();
+  }
+}
+
+let mermaidSeq = 0;
+
+class DocloopMermaidElement extends HTMLElement {
+  private observer?: MutationObserver;
+  private renderedTheme = '';
+
+  connectedCallback(): void {
+    void this.renderDiagram();
+    this.observer = new MutationObserver(() => {
+      const currentTheme = document.documentElement.dataset.theme ?? 'light';
+      if (currentTheme !== this.renderedTheme) {
+        void this.renderDiagram();
+      }
+    });
+    this.observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+  }
+
+  disconnectedCallback(): void {
+    this.observer?.disconnect();
+  }
+
+  async renderDiagram(): Promise<void> {
+    const stage = this.querySelector<HTMLElement>('.docloop-mermaid__stage');
+    const sourceEl = this.querySelector<HTMLElement>('.docloop-mermaid__source');
+    if (!stage || !sourceEl) return;
+    const code = (sourceEl.textContent ?? '').trim();
+    if (!code) return;
+
+    const themeMode = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'neutral';
+    this.renderedTheme = document.documentElement.dataset.theme ?? 'light';
+
+    try {
+      const { default: mermaid } = await import('mermaid');
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: themeMode,
+        securityLevel: 'strict',
+      });
+      const id = `docloop-mermaid-${++mermaidSeq}`;
+      const { svg } = await mermaid.render(id, code);
+      stage.innerHTML = svg;
+      this.dataset.rendered = 'true';
+
+      if (!this.querySelector('.docloop-mermaid__toolbar')) {
+        const labels = buildLabels(isEnLocale(activeStore?.pageData.locale));
+        const toolbar = document.createElement('div');
+        toolbar.className = 'docloop-mermaid__toolbar';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'docloop-btn';
+        toggle.textContent = labels.sourceToggle;
+        toggle.addEventListener('click', () => {
+          const showing = sourceEl.style.display === 'block';
+          sourceEl.style.display = showing ? '' : 'block';
+        });
+        toolbar.appendChild(toggle);
+        this.prepend(toolbar);
+      }
+    } catch {
+      this.dataset.rendered = 'false';
+    }
+  }
+}
+
+function getMarkdownSelectionQuote(): string {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return '';
+  const text = sel.toString().trim();
+  if (!text) return '';
+  const anchorNode = sel.anchorNode;
+  if (!anchorNode) return '';
+  const el = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
+  if (!el?.closest('.sl-markdown-content')) return '';
+  return text.slice(0, 400);
+}
+
+function attachAnchorCommentControls(store: FeedbackStore): void {
+  const labels = buildLabels(isEnLocale(store.pageData.locale));
+  const contentRoot = document.querySelector('.sl-markdown-content');
+  if (!contentRoot || !store.pageData.docId) return;
+
+  const anchorTargets: Array<{
+    anchor: string;
+    buttonHost: Element;
+    threadMountAfter: Element;
+  }> = [];
+
+  for (const heading of Array.from(contentRoot.querySelectorAll<HTMLElement>('h2[id], h3[id]'))) {
+    const wrapper = heading.closest('.sl-heading-wrapper') ?? heading;
+    anchorTargets.push({
+      anchor: heading.id,
+      buttonHost: wrapper,
+      threadMountAfter: wrapper,
+    });
+  }
+
+  for (const dec of Array.from(
+    contentRoot.querySelectorAll<HTMLElement>('[data-docloop="decision"][id]'),
+  )) {
+    const head = dec.querySelector('.docloop-decision__head') ?? dec;
+    anchorTargets.push({
+      anchor: dec.id,
+      buttonHost: head,
+      threadMountAfter: dec.querySelector('.docloop-decision__body') ?? dec,
+    });
+  }
+
+  for (const target of anchorTargets) {
+    if (target.buttonHost.querySelector(`.docloop-anchor-trigger[data-anchor="${CSS.escape(target.anchor)}"]`)) {
+      continue;
+    }
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'docloop-anchor-trigger';
+    trigger.dataset.anchor = target.anchor;
+    trigger.textContent = labels.commentBtn;
+    target.buttonHost.appendChild(trigger);
+
+    const threadsContainer = document.createElement('div');
+    threadsContainer.className = 'docloop-threads';
+    threadsContainer.dataset.anchorThreads = target.anchor;
+    target.threadMountAfter.insertAdjacentElement('afterend', threadsContainer);
+
+    let composer: HTMLElement | null = null;
+
+    const closeComposer = () => {
+      composer?.remove();
+      composer = null;
+    };
+
+    trigger.addEventListener('click', () => {
+      if (composer) {
+        closeComposer();
+        return;
+      }
+      const quote = getMarkdownSelectionQuote();
+      composer = document.createElement('div');
+      composer.className = 'docloop-composer';
+      composer.dataset.composerAnchor = target.anchor;
+
+      if (quote) {
+        const qEl = document.createElement('div');
+        qEl.className = 'docloop-composer__quote';
+        qEl.textContent = `${labels.quoteLabel}：${quote}`;
+        composer.appendChild(qEl);
+      }
+
+      const ta = document.createElement('textarea');
+      ta.placeholder = labels.placeholder;
+      composer.appendChild(ta);
+
+      const actions = document.createElement('div');
+      actions.className = 'docloop-composer__actions';
+
+      const statusSpan = document.createElement('span');
+
+      if (store.pageData.mode === 'dev') {
+        const submitBtn = document.createElement('button');
+        submitBtn.type = 'button';
+        submitBtn.className = 'docloop-btn docloop-btn--primary';
+        submitBtn.textContent = labels.submitComment;
+        submitBtn.addEventListener('click', async () => {
+          const text = ta.value.trim();
+          if (!text) {
+            statusSpan.textContent = labels.enterComment;
+            return;
+          }
+          submitBtn.disabled = true;
+          try {
+            await store.submit({
+              anchor: target.anchor,
+              kind: 'comment',
+              text,
+              quote: quote || undefined,
+            });
+            closeComposer();
+          } catch (err) {
+            statusSpan.textContent = err instanceof Error ? err.message : String(err);
+            submitBtn.disabled = false;
+          }
+        });
+        actions.appendChild(submitBtn);
+      }
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'docloop-btn';
+      copyBtn.textContent = labels.copyMd;
+      copyBtn.addEventListener('click', () => {
+        const md = formatSingleMarkdown({
+          docId: store.pageData.docId,
+          anchor: target.anchor,
+          quote: quote || undefined,
+          text: ta.value.trim(),
+        });
+        void copyText(md, copyBtn, labels.copied);
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'docloop-btn';
+      cancelBtn.textContent = labels.cancel;
+      cancelBtn.addEventListener('click', closeComposer);
+
+      actions.append(copyBtn, cancelBtn, statusSpan);
+      composer.appendChild(actions);
+      threadsContainer.insertAdjacentElement('beforebegin', composer);
+      ta.focus();
+    });
+
+    const sync = () => {
+      const list = store.threads.filter((t) => t.anchor === target.anchor);
+      const openCount = list.filter((t) => t.status === 'open').length;
+      trigger.dataset.hasOpen = String(openCount > 0);
+      trigger.textContent =
+        list.length > 0 ? `${labels.commentBtn} (${list.length})` : labels.commentBtn;
+      renderThreadNodes(threadsContainer, list, labels);
+    };
+    sync();
+    store.subscribe(sync);
+  }
+}
+
+function attachReviewPanel(store: FeedbackStore): void {
+  if (!store.pageData.docId) return;
+  const existing = document.querySelector('.docloop-panel-fab');
+  if (existing) return;
+
+  const labels = buildLabels(isEnLocale(store.pageData.locale));
+  const fab = document.createElement('button');
+  fab.type = 'button';
+  fab.className = 'docloop-panel-fab';
+
+  const drawer = document.createElement('aside');
+  drawer.className = 'docloop-panel-drawer';
+  drawer.hidden = true;
+  drawer.setAttribute('aria-label', labels.panelTitle);
+
+  const head = document.createElement('header');
+  head.className = 'docloop-panel-drawer__head';
+  const title = document.createElement('strong');
+  title.textContent = labels.panelTitle;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'docloop-btn';
+  closeBtn.textContent = '×';
+  closeBtn.addEventListener('click', () => {
+    drawer.hidden = true;
+  });
+  head.append(title, closeBtn);
+
+  const filterBar = document.createElement('div');
+  filterBar.style.display = 'flex';
+  filterBar.style.gap = '0.4rem';
+  filterBar.style.padding = '0.6rem 1rem 0';
+
+  let showAll = false;
+  const pendingFilterBtn = document.createElement('button');
+  pendingFilterBtn.type = 'button';
+  pendingFilterBtn.className = 'docloop-btn docloop-btn--primary';
+  pendingFilterBtn.textContent = labels.filterPending;
+
+  const allFilterBtn = document.createElement('button');
+  allFilterBtn.type = 'button';
+  allFilterBtn.className = 'docloop-btn';
+  allFilterBtn.textContent = labels.filterAll;
+
+  filterBar.append(pendingFilterBtn, allFilterBtn);
+
+  const body = document.createElement('div');
+  body.className = 'docloop-panel-drawer__body';
+
+  const foot = document.createElement('footer');
+  foot.className = 'docloop-panel-drawer__foot';
+  const copyAllBtn = document.createElement('button');
+  copyAllBtn.type = 'button';
+  copyAllBtn.className = 'docloop-btn docloop-btn--primary';
+  copyAllBtn.textContent = labels.copyAllForAgent;
+  copyAllBtn.addEventListener('click', () => {
+    const md = formatAllPendingMarkdown(store.pageData.docId, store.threads);
+    if (md) {
+      void copyText(md, copyAllBtn, labels.copied);
+    }
+  });
+  foot.appendChild(copyAllBtn);
+
+  if (store.pageData.mode === 'static') {
+    const hint = document.createElement('p');
+    hint.style.margin = '0.35rem 0 0';
+    hint.style.fontSize = '0.78rem';
+    hint.style.color = 'var(--dl-ink-muted)';
+    hint.textContent = labels.staticHint;
+    foot.appendChild(hint);
+  }
+
+  drawer.append(head, filterBar, body, foot);
+  document.body.append(fab, drawer);
+
+  fab.addEventListener('click', () => {
+    drawer.hidden = !drawer.hidden;
+  });
+
+  const renderPanel = () => {
+    const pending = store.threads.filter((t) => t.status === 'open');
+    fab.dataset.pending = String(pending.length > 0);
+    fab.textContent = labels.panelBtn(pending.length);
+    copyAllBtn.disabled = pending.length === 0;
+
+    pendingFilterBtn.className = showAll ? 'docloop-btn' : 'docloop-btn docloop-btn--primary';
+    allFilterBtn.className = showAll ? 'docloop-btn docloop-btn--primary' : 'docloop-btn';
+
+    const list = showAll ? store.threads : pending;
+    body.replaceChildren();
+    if (list.length === 0) {
+      const p = document.createElement('p');
+      p.textContent = labels.noThreads;
+      body.appendChild(p);
+      return;
+    }
+
+    for (const t of list) {
+      const card = document.createElement('div');
+      card.className = `docloop-thread ${t.status === 'resolved' ? 'docloop-thread--resolved' : ''}`;
+      const meta = document.createElement('div');
+      meta.className = 'docloop-thread__meta';
+
+      const anchorLink = document.createElement('a');
+      anchorLink.href = `#${encodeURIComponent(t.anchor)}`;
+      anchorLink.textContent = `#${t.anchor}`;
+      meta.appendChild(anchorLink);
+
+      const statusBadge = document.createElement('span');
+      statusBadge.className = `docloop-thread__badge docloop-thread__badge--${t.status}`;
+      statusBadge.textContent = t.status === 'resolved' ? labels.resolvedBadge : labels.openBadge;
+      meta.appendChild(statusBadge);
+
+      if (t.orphaned) {
+        const orphan = document.createElement('span');
+        orphan.className = 'docloop-thread__badge docloop-thread__badge--orphan';
+        orphan.textContent = labels.orphanBadge;
+        meta.appendChild(orphan);
+      }
+
+      card.appendChild(meta);
+      if (t.quote) {
+        const q = document.createElement('blockquote');
+        q.className = 'docloop-thread__quote';
+        q.textContent = t.quote;
+        card.appendChild(q);
+      }
+      const p = document.createElement('p');
+      p.className = 'docloop-thread__text';
+      p.textContent = t.choice ? `[${t.choice}] ${t.text}` : t.text;
+      card.appendChild(p);
+      if (t.resolution) {
+        const res = document.createElement('p');
+        res.className = 'docloop-thread__resolution';
+        res.textContent = `${labels.resolvedBy}: ${t.resolution.text}`;
+        card.appendChild(res);
+      }
+      body.appendChild(card);
+    }
+  };
+
+  pendingFilterBtn.addEventListener('click', () => {
+    showAll = false;
+    renderPanel();
+  });
+  allFilterBtn.addEventListener('click', () => {
+    showAll = true;
+    renderPanel();
+  });
+
+  renderPanel();
+  store.subscribe(renderPanel);
+}
+
+let lastDataEl: Element | null = null;
+
+function bootstrap(): void {
+  const dataEl = document.getElementById('docloop-page-data');
+  if (dataEl && dataEl === lastDataEl) return;
+  lastDataEl = dataEl;
+
+  const initial = readInitialPageData();
+  if (initial) {
+    activeStore = new FeedbackStore(initial);
+  }
+
+  if (!customElements.get('docloop-ask')) {
+    customElements.define('docloop-ask', DocloopAskElement);
+  }
+  if (!customElements.get('docloop-embed')) {
+    customElements.define('docloop-embed', DocloopEmbedElement);
+  }
+  if (!customElements.get('docloop-mermaid')) {
+    customElements.define('docloop-mermaid', DocloopMermaidElement);
+  }
+
+  if (activeStore) {
+    attachAnchorCommentControls(activeStore);
+    attachReviewPanel(activeStore);
+    void activeStore.refresh();
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootstrap);
+} else {
+  bootstrap();
+}
+document.addEventListener('astro:page-load', bootstrap);

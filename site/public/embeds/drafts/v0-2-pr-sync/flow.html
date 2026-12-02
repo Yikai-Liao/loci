@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PR 评论同步交互演示</title>
+  <link rel="stylesheet" href="/docloop/tokens.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--dl-bg);
+      color: var(--dl-ink);
+      font-family: var(--dl-font-sans);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--dl-surface);
+      border: 1px solid var(--dl-border);
+      border-radius: var(--dl-radius);
+      padding: 12px;
+    }
+    h3 { margin: 0 0 8px; font-size: 14px; }
+    pre {
+      margin: 0;
+      padding: 8px;
+      background: var(--dl-surface-muted);
+      border-radius: var(--dl-radius-sm);
+      font-family: var(--dl-font-mono);
+      font-size: 11px;
+      overflow-x: auto;
+    }
+    button {
+      margin-top: 10px;
+      padding: 6px 12px;
+      border-radius: var(--dl-radius-sm);
+      border: 1px solid var(--dl-accent);
+      background: var(--dl-accent);
+      color: var(--dl-accent-ink);
+      cursor: pointer;
+      font: inherit;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="grid">
+    <div class="card">
+      <h3>1. PR 预览静态评论</h3>
+      <p style="font-size:13px;color:var(--dl-ink-muted);margin:0 0 8px;">评审者在 PR 预览页点击“复制为 Markdown”并回复 PR。</p>
+      <button id="sim-btn" type="button">模拟同步一条 PR 评论</button>
+    </div>
+    <div class="card">
+      <h3>2. 追加到 JSONL</h3>
+      <pre id="jsonl-out">等待触发…</pre>
+    </div>
+  </div>
+  <script>
+    const out = document.getElementById('jsonl-out');
+    let count = 0;
+    document.getElementById('sim-btn').addEventListener('click', () => {
+      count += 1;
+      const line = JSON.stringify({
+        id: 'fb_pr_' + count,
+        anchor: '同步链路',
+        kind: 'comment',
+        text: '请补充离线容错说明 #' + count,
+        author: 'reviewer'
+      });
+      out.textContent = (out.textContent === '等待触发…' ? '' : out.textContent + '\n') + line;
+    });
+  </script>
+</body>
+</html>

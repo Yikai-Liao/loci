@@ -11,15 +11,15 @@ export default defineConfig({
         { label: '首页', slug: 'index' },
         {
           label: '草稿区',
-          autogenerate: { directory: 'drafts' },
+          items: [{ autogenerate: { directory: 'drafts' } }],
         },
         {
           label: '架构与决策',
-          autogenerate: { directory: 'design' },
+          items: [{ autogenerate: { directory: 'design' } }],
         },
         {
           label: '指南',
-          autogenerate: { directory: 'guides' },
+          items: [{ autogenerate: { directory: 'guides' } }],
         },
       ],
     }),

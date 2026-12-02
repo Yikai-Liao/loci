@@ -151,7 +151,7 @@ async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Pr
     console.log(`   import { docloopSchema } from 'docloop/schema';`);
     console.log(`   // schema: docsSchema({ extend: docloopSchema })`);
     console.log(`\n3) 在 starlight sidebar 中增加草稿区分组：`);
-    console.log(`   { label: '草稿区', autogenerate: { directory: 'drafts' } }`);
+    console.log(`   { label: '草稿区', items: [{ autogenerate: { directory: 'drafts' } }] }`);
   }
 
   // Install skill into <repoRoot>/.agents/skills/docloop/

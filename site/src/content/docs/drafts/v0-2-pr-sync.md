@@ -1,0 +1,60 @@
+---
+title: v0.2：把 PR 评论同步进反馈日志
+description: 在保留 Git 仓库唯一事实源的前提下，打通 PR 预览评论与本地 JSONL 反馈日志。
+status: draft
+kind: proposal
+updated: 2026-12-02
+code:
+  - packages/docloop/src/feedback.ts
+  - packages/docloop/src/cli.ts
+---
+
+:::tldr
+**结论**：通过 GitHub Action / CLI `docloop sync-pr` 单向拉取 PR Review 评论并追加为 JSONL 事件，保持单仓唯一事实源。
+**需决策**：同步触发时机（`#sync-trigger`）与作者归属标识（`#author-identity`）。
+**代价**：需要一次性在 CI 配置 `GITHUB_TOKEN` 读权限，且不自动回写 PR 评论。
+:::
+
+## 同步链路
+
+```mermaid
+flowchart LR
+  PR[PR Review Comment] --> Action[docloop sync-pr]
+  Action --> Log[.docloop/feedback/*.jsonl]
+  Log --> Agent[Agent docloop feedback & resolve]
+```
+
+## 方案对比
+
+::::options
+:::option[CLI 按需拉取 + 可选 Action]{chosen}
+本地运行 `docloop sync-pr <pr>` 即可拉取，无后台服务；CI 仅在 PR 评论时追加 commit。
+:::
+:::option[自托管 Webhook Server]
+实时性高，但破坏了零基础设施纯静态仓库设计。
+:::
+::::
+
+## 交互演示
+
+::embed[PR 评论同步进 JSONL 事件流与折叠状态交互演示]{src="/embeds/drafts/v0-2-pr-sync/flow.html" height=340}
+
+## 需要拍板的问题
+
+:::ask[PR 评论同步的默认触发时机选哪种？]{#sync-trigger}
+- (推荐) 开发者本地运行 `docloop sync-pr` 按需拉取 — 零 CI 提交噪音
+- GitHub Action 在 `issue_comment` 时自动提交 JSONL — 自动化高但会多出 bot commit
+:::
+
+## 风险与代价
+
+:::risk[PR 行号锚点与文档标题锚点差异]
+PR 评论通常挂在文件行号而非页面 heading slug，若直接按行号映射容易在编辑后全部变成 orphaned；因此需在同步时从锚点链接 URL 解析 `#anchor`。
+:::
+
+## 关联代码
+
+:::files
+- `packages/docloop/src/feedback.ts` — 反馈 JSONL 事件结构与状态折叠
+- `packages/docloop/src/cli.ts` — 命令行入口
+:::

@@ -1,0 +1,212 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { snapshot } from 'virtual:docloop/data';
+
+const lang = Astro.currentLocale ?? snapshot.locale ?? 'zh-CN';
+const isEn = lang.toLowerCase().startsWith('en');
+
+const drafts = snapshot.docs.filter(
+  (d) => d.isDraftDir || d.status === 'draft' || d.status === 'aligned',
+);
+const docsWithPending = snapshot.docs.filter((d) => d.pendingCount > 0);
+const checkIssues = snapshot.issues;
+const decisions = snapshot.decisions;
+const legacyDocs = snapshot.legacy;
+
+function docHref(id: string): string {
+  return id === 'index' ? '/' : `/${id}/`;
+}
+
+function statusBadgeText(status: string): string {
+  if (isEn) return status;
+  switch (status) {
+    case 'draft':
+      return '草稿';
+    case 'aligned':
+      return '已对齐';
+    case 'stable':
+      return '稳定';
+    case 'superseded':
+      return '已替代';
+    default:
+      return status;
+  }
+}
+
+function decisionStatusText(status: string): string {
+  if (isEn) return status;
+  switch (status) {
+    case 'accepted':
+      return '已采纳';
+    case 'superseded':
+      return '已替代';
+    default:
+      return '提议中';
+  }
+}
+---
+
+<StarlightPage
+  frontmatter={{
+    title: isEn ? 'Review Desk' : '评审台 · Docloop',
+    description: isEn
+      ? 'Active drafts, pending feedback, architecture decision records, and legacy retirement status.'
+      : '草稿进展、待处理反馈、架构决策台账与遗留代码清理总览。',
+    tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
+  }}
+  headings={[
+    { depth: 2, slug: 'drafts', text: isEn ? 'Drafts & Active Reviews' : '草稿与对齐进展' },
+    { depth: 2, slug: 'pending-feedback', text: isEn ? 'Pending Feedback' : '待处理反馈明细' },
+    { depth: 2, slug: 'decision-log', text: isEn ? 'Decision Log (ADR)' : '决策台账（ADR）' },
+    { depth: 2, slug: 'legacy', text: isEn ? 'Legacy Retirement & Health Checks' : '遗留代码清理与健康检查' },
+  ]}
+>
+  <section class="docloop-desk-metrics" aria-label={isEn ? 'Project Summary' : '项目概览'}>
+    <div class="docloop-metric">
+      <span class="docloop-metric__label">{isEn ? 'Drafts / Active' : '草稿区'}</span>
+      <strong class="docloop-metric__value">{drafts.length}</strong>
+    </div>
+    <div class="docloop-metric">
+      <span class="docloop-metric__label">{isEn ? 'Pending Feedback' : '待处理反馈'}</span>
+      <strong class="docloop-metric__value" data-accent={snapshot.summary.pendingFeedback > 0 ? 'true' : 'false'}>
+        {snapshot.summary.pendingFeedback}
+      </strong>
+    </div>
+    <div class="docloop-metric">
+      <span class="docloop-metric__label">{isEn ? 'Decisions' : '决策记录'}</span>
+      <strong class="docloop-metric__value">{snapshot.summary.decisions}</strong>
+    </div>
+    <div class="docloop-metric">
+      <span class="docloop-metric__label">{isEn ? 'Legacy Files' : '待删遗留文件'}</span>
+      <strong class="docloop-metric__value" data-accent={snapshot.summary.legacyRemaining > 0 ? 'true' : 'false'}>
+        {snapshot.summary.legacyRemaining}
+      </strong>
+    </div>
+    <div class="docloop-metric">
+      <span class="docloop-metric__label">{isEn ? 'Check Health' : '校验状态'}</span>
+      <strong class="docloop-metric__value">
+        {snapshot.summary.errors}E / {snapshot.summary.warnings}W
+      </strong>
+    </div>
+  </section>
+
+  <h2 id="drafts">{isEn ? 'Drafts & Active Reviews' : '草稿与对齐进展'}</h2>
+  {drafts.length === 0 ? (
+    <p>{isEn ? 'No active drafts. Run `docloop new <slug>` to start one.' : '草稿区暂无未归档提案，可运行 `docloop new <slug>` 新建。'}</p>
+  ) : (
+    <div class="docloop-desk-list">
+      {drafts.map((doc) => (
+        <article class="docloop-desk-card">
+          <header class="docloop-desk-card__head">
+            <span class={`docloop-status-pill docloop-status-pill--${doc.status}`}>
+              {statusBadgeText(doc.status)}
+            </span>
+            <a class="docloop-desk-card__title" href={docHref(doc.id)}>{doc.title}</a>
+            <span class="docloop-desk-card__meta">
+              {doc.id} · {doc.updated}
+            </span>
+          </header>
+          {doc.description && <p class="docloop-desk-card__desc">{doc.description}</p>}
+          <div class="docloop-desk-card__stats">
+            <span>{isEn ? 'Pending feedback' : '待处理反馈'}：<strong>{doc.pendingCount}</strong></span>
+            <span>{isEn ? 'Open asks' : '待拍板 ask'}：<strong>{doc.asks.length}</strong></span>
+            <span>{isEn ? 'Decisions' : '决策块'}：<strong>{doc.decisions.length}</strong></span>
+          </div>
+        </article>
+      ))}
+    </div>
+  )}
+
+  <h2 id="pending-feedback">{isEn ? 'Pending Feedback' : '待处理反馈明细'}</h2>
+  {docsWithPending.length === 0 && snapshot.orphanFeedbackLogs.length === 0 ? (
+    <p>{isEn ? 'All feedback has been resolved.' : '所有页面反馈均已处理完毕。'}</p>
+  ) : (
+    <div class="docloop-desk-list">
+      {docsWithPending.map((doc) => (
+        <section class="docloop-desk-card">
+          <header class="docloop-desk-card__head">
+            <a class="docloop-desk-card__title" href={docHref(doc.id)}>{doc.title}</a>
+            <span class="docloop-desk-card__meta">{doc.pendingCount} {isEn ? 'pending' : '条待处理'}</span>
+          </header>
+          <ul class="docloop-desk-fb-list">
+            {doc.threads
+              .filter((t) => t.status === 'open')
+              .map((t) => (
+                <li>
+                  <a href={`${docHref(doc.id)}#${encodeURIComponent(t.anchor)}`}>#{t.anchor}</a>
+                  {t.orphaned && <span class="docloop-thread__badge docloop-thread__badge--orphan">{isEn ? 'orphaned' : '锚点已漂移'}</span>}
+                  {t.choice && <strong> [{t.choice}]</strong>}
+                  {' '}
+                  <span>{t.text}</span>
+                  <code> ({t.id})</code>
+                </li>
+              ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )}
+
+  <h2 id="decision-log">{isEn ? 'Decision Log (ADR)' : '决策台账（ADR）'}</h2>
+  {decisions.length === 0 ? (
+    <p>{isEn ? 'No :::decision blocks recorded yet.' : '尚未记录任何 :::decision 决策块。'}</p>
+  ) : (
+    <div class="docloop-desk-table-wrap">
+      <table class="docloop-desk-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>{isEn ? 'Decision' : '决策'}</th>
+            <th>{isEn ? 'Status' : '状态'}</th>
+            <th>{isEn ? 'Supersedes' : '替代'}</th>
+            <th>{isEn ? 'Document' : '所在文档'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {decisions.map((d) => (
+            <tr>
+              <td><code>#{d.id}</code></td>
+              <td><a href={`${docHref(d.doc)}#${encodeURIComponent(d.id)}`}>{d.title}</a></td>
+              <td>
+                <span class={`docloop-decision__stamp docloop-decision__stamp--${d.status}`}>
+                  {decisionStatusText(d.status)}
+                </span>
+              </td>
+              <td>{d.supersedes ? <code>#{d.supersedes}</code> : '—'}</td>
+              <td><a href={docHref(d.doc)}>{d.doc}</a></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )}
+
+  <h2 id="legacy">{isEn ? 'Legacy Retirement & Health Checks' : '遗留代码清理与健康检查'}</h2>
+  {legacyDocs.length === 0 && checkIssues.length === 0 ? (
+    <p>{isEn ? 'No legacy retirement globs or check warnings.' : '无待清理的遗留代码或校验异常。'}</p>
+  ) : (
+    <>
+      {legacyDocs.length > 0 && (
+        <ul class="docloop-desk-legacy">
+          {legacyDocs.map((item) => (
+            <li>
+              <a href={docHref(item.doc)}>{item.doc}</a> ({statusBadgeText(item.status)}) →{' '}
+              {item.retires.map((g) => <code>{g}</code>)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {checkIssues.length > 0 && (
+        <ul class="docloop-desk-issues">
+          {checkIssues.map((issue) => (
+            <li class={`docloop-desk-issue docloop-desk-issue--${issue.severity}`}>
+              <strong>{issue.severity.toUpperCase()}</strong> <code>[{issue.rule}]</code>{' '}
+              <a href={docHref(issue.doc)}>{issue.doc}</a>
+              {issue.line ? `:${issue.line}` : ''} — {issue.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )}
+</StarlightPage>
