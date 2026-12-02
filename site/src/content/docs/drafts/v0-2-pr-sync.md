@@ -10,18 +10,18 @@ code:
 ---
 
 :::tldr
-**结论**：通过 GitHub Action / CLI `docloop sync-pr` 单向拉取 PR Review 评论并追加为 JSONL 事件，保持单仓唯一事实源。
-**需决策**：同步触发时机（`#sync-trigger`）与作者归属标识（`#author-identity`）。
-**代价**：需要一次性在 CI 配置 `GITHUB_TOKEN` 读权限，且不自动回写 PR 评论。
+- **结论**：通过 CLI `docloop sync-pr`（配可选 GitHub Action）单向拉取 PR Review 评论并追加进 JSONL 日志，保持单仓唯一事实源。
+- **需拍板**：请直接跳至下方拍板 **[PR 评论同步的默认触发时机](#sync-trigger)**（`#sync-trigger`）。
+- **代价**：若启用自动 Action 需配置 `GITHUB_TOKEN` 权限，且同步为单向（不自动回写 PR 评论）。
 :::
 
 ## 同步链路
 
 ```mermaid
-flowchart LR
-  PR[PR Review Comment] --> Action[docloop sync-pr]
-  Action --> Log[.docloop/feedback/*.jsonl]
-  Log --> Agent[Agent docloop feedback & resolve]
+flowchart TD
+  PR[1. PR Review 评论] --> Action[2. docloop sync-pr 拉取]
+  Action --> Log[3. 追加到 .docloop/feedback/*.jsonl]
+  Log --> Agent[4. Agent feedback & resolve]
 ```
 
 ## 方案对比
@@ -37,7 +37,7 @@ flowchart LR
 
 ## 交互演示
 
-::embed[PR 评论同步进 JSONL 事件流与折叠状态交互演示]{src="/embeds/drafts/v0-2-pr-sync/flow.html" height=340}
+::embed[PR 评论同步进 JSONL 事件流与折叠状态交互演示]{src="/embeds/drafts/v0-2-pr-sync/flow.html" height=210}
 
 ## 需要拍板的问题
 

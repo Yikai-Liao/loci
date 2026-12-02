@@ -6,6 +6,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'docloop',
+      customCss: ['./src/styles/fonts.css'],
       defaultLocale: 'root',
       locales: {
         root: { label: '简体中文', lang: 'zh-CN' },

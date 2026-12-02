@@ -71,6 +71,7 @@ function buildLabels(isEn: boolean) {
         copyAllForAgent: 'Copy All Pending Feedback for Agent',
         noThreads: 'No feedback items yet.',
         staticHint: 'Static preview mode: copy Markdown to paste into PR / Agent chat.',
+        askCopyHint: 'Paste into PR comment or Agent chat',
         sourceToggle: 'Mermaid source',
         expandEmbed: 'Fullscreen',
       }
@@ -99,6 +100,7 @@ function buildLabels(isEn: boolean) {
         copyAllForAgent: '复制全部待处理反馈给 Agent',
         noThreads: '当前页面暂无反馈记录。',
         staticHint: '静态预览模式：可复制为 Markdown 后粘贴至 PR 评论或 Agent 对话。',
+        askCopyHint: '复制后粘贴至 PR 评论或 Agent 对话',
         sourceToggle: '源码',
         expandEmbed: '全屏',
       };
@@ -318,9 +320,12 @@ class DocloopAskElement extends HTMLElement {
         const rawText = (li.textContent ?? '').trim();
         const recommended = RECOMMENDED_RE.test(rawText);
         const cleanValue = recommended ? rawText.replace(RECOMMENDED_RE, '').trim() : rawText;
+        const cleanHtml = recommended
+          ? li.innerHTML.replace(/^\s*\((?:推荐|recommended)\)\s*/i, '')
+          : li.innerHTML;
         options.push({
           value: cleanValue,
-          html: li.innerHTML,
+          html: cleanHtml,
           recommended,
         });
       }
@@ -401,7 +406,8 @@ class DocloopAskElement extends HTMLElement {
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
-    copyBtn.className = 'docloop-btn';
+    copyBtn.className =
+      store?.pageData.mode === 'dev' ? 'docloop-btn' : 'docloop-btn docloop-btn--primary';
     copyBtn.textContent = labels.copyMd;
     copyBtn.addEventListener('click', () => {
       const selected = radioGroup.querySelector<HTMLInputElement>('input[type="radio"]:checked');
@@ -413,7 +419,14 @@ class DocloopAskElement extends HTMLElement {
       });
       void copyText(md, copyBtn, labels.copied);
     });
-    actions.append(copyBtn, statusMsg);
+    actions.append(copyBtn);
+    if (store?.pageData.mode !== 'dev') {
+      const hintSpan = document.createElement('span');
+      hintSpan.className = 'docloop-ask__hint';
+      hintSpan.textContent = labels.askCopyHint;
+      actions.appendChild(hintSpan);
+    }
+    actions.append(statusMsg);
 
     const threadsEl = document.createElement('div');
     threadsEl.className = 'docloop-threads';
@@ -446,20 +459,28 @@ class DocloopEmbedElement extends HTMLElement {
     const bar = this.querySelector('.docloop-embed__bar');
     if (!iframe) return;
 
-    const syncTheme = () => {
+    const syncThemeAndHeight = () => {
       try {
         const theme = document.documentElement.dataset.theme;
         const doc = iframe.contentDocument?.documentElement;
         if (doc && theme) {
           doc.dataset.theme = theme;
         }
+        const bodyH = iframe.contentDocument?.body?.scrollHeight ?? 0;
+        const minH = Number(this.dataset.height || 0);
+        if (bodyH > 0) {
+          const targetH = Math.max(minH, bodyH + 4);
+          iframe.style.height = `${targetH}px`;
+          iframe.height = String(targetH);
+        }
       } catch {
         // cross-origin guard
       }
     };
 
-    iframe.addEventListener('load', syncTheme);
-    this.observer = new MutationObserver(syncTheme);
+    iframe.addEventListener('load', syncThemeAndHeight);
+    window.addEventListener('resize', syncThemeAndHeight);
+    this.observer = new MutationObserver(syncThemeAndHeight);
     this.observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme'],
@@ -704,6 +725,7 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
     const sync = () => {
       const list = store.threads.filter((t) => t.anchor === target.anchor);
       const openCount = list.filter((t) => t.status === 'open').length;
+      trigger.dataset.hasComments = String(list.length > 0);
       trigger.dataset.hasOpen = String(openCount > 0);
       trigger.textContent =
         list.length > 0 ? `${labels.commentBtn} (${list.length})` : labels.commentBtn;
@@ -723,6 +745,19 @@ function attachReviewPanel(store: FeedbackStore): void {
   const fab = document.createElement('button');
   fab.type = 'button';
   fab.className = 'docloop-panel-fab';
+
+  const banner = document.querySelector('.sl-banner');
+  let bannerTrigger: HTMLButtonElement | null = null;
+  if (banner) {
+    bannerTrigger = document.createElement('button');
+    bannerTrigger.type = 'button';
+    bannerTrigger.className = 'docloop-banner-trigger';
+    bannerTrigger.addEventListener('click', () => {
+      drawer.hidden = false;
+    });
+    banner.appendChild(document.createTextNode(' '));
+    banner.appendChild(bannerTrigger);
+  }
 
   const drawer = document.createElement('aside');
   drawer.className = 'docloop-panel-drawer';
@@ -797,6 +832,9 @@ function attachReviewPanel(store: FeedbackStore): void {
     const pending = store.threads.filter((t) => t.status === 'open');
     fab.dataset.pending = String(pending.length > 0);
     fab.textContent = labels.panelBtn(pending.length);
+    if (bannerTrigger) {
+      bannerTrigger.textContent = labels.panelBtn(pending.length);
+    }
     copyAllBtn.disabled = pending.length === 0;
 
     pendingFilterBtn.className = showAll ? 'docloop-btn' : 'docloop-btn docloop-btn--primary';

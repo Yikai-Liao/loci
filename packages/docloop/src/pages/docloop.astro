@@ -62,11 +62,11 @@ function decisionStatusText(status: string): string {
   ]}
 >
   <section class="docloop-desk-metrics" aria-label={isEn ? 'Project Summary' : '项目概览'}>
-    <div class="docloop-metric">
+    <div class="docloop-metric" data-primary="true">
       <span class="docloop-metric__label">{isEn ? 'Drafts / Active' : '草稿区'}</span>
       <strong class="docloop-metric__value">{drafts.length}</strong>
     </div>
-    <div class="docloop-metric">
+    <div class="docloop-metric" data-primary="true">
       <span class="docloop-metric__label">{isEn ? 'Pending Feedback' : '待处理反馈'}</span>
       <strong class="docloop-metric__value" data-accent={snapshot.summary.pendingFeedback > 0 ? 'true' : 'false'}>
         {snapshot.summary.pendingFeedback}
@@ -112,6 +112,18 @@ function decisionStatusText(status: string): string {
             <span>{isEn ? 'Open asks' : '待拍板 ask'}：<strong>{doc.asks.length}</strong></span>
             <span>{isEn ? 'Decisions' : '决策块'}：<strong>{doc.decisions.length}</strong></span>
           </div>
+          {doc.asks.length > 0 && (
+            <div class="docloop-desk-card__asks">
+              {doc.asks.map((ask) => (
+                <a
+                  class="docloop-desk-ask-link"
+                  href={ask.id ? `${docHref(doc.id)}#${encodeURIComponent(ask.id)}` : docHref(doc.id)}
+                >
+                  {ask.id ? `#${ask.id}` : 'ask'}：{ask.question || (isEn ? 'Open question' : '待拍板')}
+                </a>
+              ))}
+            </div>
+          )}
         </article>
       ))}
     </div>
