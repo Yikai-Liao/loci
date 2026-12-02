@@ -1,0 +1,59 @@
+export { docloopSchema, DOCLOOP_STATUSES, DOCLOOP_KINDS } from './schema.js';
+export type { DocloopFrontmatter, DocloopStatus, DocloopKind } from './schema.js';
+
+export {
+  DIRECTIVE_VOCABULARY,
+  DIRECTIVE_BY_NAME,
+  MERMAID_SPEC,
+  generateSkillReferenceMarkdown,
+  generateSiteReferenceBody,
+} from './vocabulary.js';
+export type { DirectiveSpec, DirectiveAttrSpec, DirectiveKind } from './vocabulary.js';
+
+export { remarkDocloop, satteriDocloopPlugin, buildDirectiveElement, buildMermaidElement } from './remark.js';
+export type { DocloopRemarkOptions, DocloopRepoConfig } from './remark.js';
+
+export { parseDoc } from './doc-model.js';
+export type {
+  ParsedDoc,
+  DocHeading,
+  DocAsk,
+  DocAskOption,
+  DocDecision,
+  DocEmbed,
+  DocFileRef,
+  DocBlock,
+} from './doc-model.js';
+
+export {
+  loadProject,
+  findRepoRoot,
+  resolveSiteRoot,
+  docIdFromFilePath,
+} from './project.js';
+export type { LoadedDoc, LoadedProject } from './project.js';
+
+export {
+  feedbackEventSchema,
+  normalizeDocId,
+  resolveFeedbackLogPath,
+  parseFeedbackJsonl,
+  foldFeedback,
+  readDocFeedback,
+  appendFeedbackEvent,
+  listFeedbackDocIds,
+} from './feedback.js';
+export type {
+  FeedbackEvent,
+  FeedbackKind,
+  FeedbackAuthor,
+  FeedbackThread,
+  FoldedFeedback,
+  NewFeedbackInput,
+} from './feedback.js';
+
+export { checkProject, collectAllDecisions, getLegacySummary } from './check.js';
+export type { CheckIssue, CheckResult, CheckSummary, CheckSeverity } from './check.js';
+
+export { promoteDoc } from './promote.js';
+export type { PromoteResult } from './promote.js';

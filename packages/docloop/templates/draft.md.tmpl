@@ -1,0 +1,54 @@
+---
+title: {{title}}
+description: {{description}}
+status: draft
+kind: proposal
+updated: {{updated}}
+code: []
+retires: []
+---
+
+:::tldr
+**结论**：用一两句话直接写出当前建议方案。
+**需决策**：列出需要审阅者拍板的 `#ask-id`。
+**代价**：写明改动范围、兼容性风险或删除成本。
+:::
+
+## 背景与问题
+
+简述为什么要做这次改动，避免长篇过程叙述；能用一张结构图说明的不要写大段文字。
+
+```mermaid
+flowchart LR
+  Current[现状] --> Proposed[拟议改动]
+```
+
+## 方案对比
+
+::::options
+:::option[方案 A（推荐）]{chosen}
+说明收益、前提与边界。
+:::
+:::option[方案 B]
+说明替代方案与未选原因。
+:::
+::::
+
+## 需要拍板的问题
+
+:::ask[请确认核心决策问题？]{#decision-1}
+- (推荐) 选项 A — 简述理由与代价
+- 选项 B — 简述理由与代价
+:::
+
+## 风险与回退
+
+:::risk[关键风险]
+列出不确定性、验证计划与回退方式。
+:::
+
+## 关联代码
+
+:::files
+- `src/example.ts` — 本方案涉及的核心模块
+:::

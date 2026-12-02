@@ -1,0 +1,329 @@
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkFrontmatter from 'remark-frontmatter';
+import remarkGfm from 'remark-gfm';
+import remarkDirective from 'remark-directive';
+import { visit } from 'unist-util-visit';
+import { toString } from 'mdast-util-to-string';
+import GithubSlugger from 'github-slugger';
+import { parse as parseYaml } from 'yaml';
+import type { Root, Content, Heading, List, Paragraph, Code } from 'mdast';
+import { docloopSchema, type DocloopFrontmatter } from './schema.js';
+import { DIRECTIVE_BY_NAME } from './vocabulary.js';
+
+export interface DocHeading {
+  depth: number;
+  slug: string;
+  text: string;
+  line: number;
+}
+
+export interface DocAskOption {
+  text: string;
+  recommended: boolean;
+}
+
+export interface DocAsk {
+  id?: string;
+  question: string;
+  line: number;
+  options: DocAskOption[];
+}
+
+export interface DocDecision {
+  id?: string;
+  title: string;
+  status: string;
+  supersedes?: string;
+  line: number;
+}
+
+export interface DocEmbed {
+  summary: string;
+  src?: string;
+  height?: number;
+  line: number;
+}
+
+export interface DocFileRef {
+  path: string;
+  role: string;
+  line: number;
+}
+
+export interface DocBlock {
+  kind: string;
+  label: string;
+  attrs: Record<string, string | null | undefined>;
+  line: number;
+}
+
+export interface ParsedDoc {
+  id: string;
+  path: string;
+  raw: string;
+  rawFrontmatter: Record<string, unknown>;
+  frontmatter: DocloopFrontmatter & Record<string, unknown>;
+  frontmatterErrors: string[];
+  headings: DocHeading[];
+  blocks: DocBlock[];
+  asks: DocAsk[];
+  decisions: DocDecision[];
+  embeds: DocEmbed[];
+  files: DocFileRef[];
+  anchors: Set<string>;
+  startsWithTldr: boolean;
+  hasMermaid: boolean;
+  links: string[];
+}
+
+interface DirectiveNodeLike {
+  type: 'containerDirective' | 'leafDirective' | 'textDirective';
+  name: string;
+  attributes?: Record<string, string | null | undefined> | null;
+  children: Content[];
+  position?: { start?: { line?: number } };
+}
+
+function isDirectiveNode(node: unknown): node is DirectiveNodeLike {
+  if (!node || typeof node !== 'object') return false;
+  const t = (node as { type?: string }).type;
+  return t === 'containerDirective' || t === 'leafDirective' || t === 'textDirective';
+}
+
+export function extractDirectiveLabel(node: DirectiveNodeLike): {
+  label: string;
+  labelNode?: Paragraph;
+  bodyChildren: Content[];
+} {
+  if (node.type === 'leafDirective') {
+    return {
+      label: toString(node as unknown as Content).trim(),
+      bodyChildren: [],
+    };
+  }
+  const first = node.children?.[0];
+  if (
+    first &&
+    first.type === 'paragraph' &&
+    first.data &&
+    'directiveLabel' in first.data &&
+    first.data.directiveLabel
+  ) {
+    return {
+      label: toString(first).trim(),
+      labelNode: first,
+      bodyChildren: node.children.slice(1),
+    };
+  }
+  return {
+    label: '',
+    bodyChildren: node.children ?? [],
+  };
+}
+
+const RECOMMENDED_PREFIX_RE = /^\((?:推荐|recommended)\)\s*/i;
+
+function parseAskOptions(bodyChildren: Content[]): DocAskOption[] {
+  const options: DocAskOption[] = [];
+  for (const child of bodyChildren) {
+    if (child.type === 'list') {
+      for (const item of (child as List).children) {
+        const rawText = toString(item).trim();
+        if (!rawText) continue;
+        const recommended = RECOMMENDED_PREFIX_RE.test(rawText);
+        const text = recommended ? rawText.replace(RECOMMENDED_PREFIX_RE, '').trim() : rawText;
+        options.push({ text, recommended });
+      }
+    }
+  }
+  return options;
+}
+
+export function parseFilesList(bodyChildren: Content[], fallbackLine: number): DocFileRef[] {
+  const refs: DocFileRef[] = [];
+  for (const child of bodyChildren) {
+    if (child.type !== 'list') continue;
+    for (const item of (child as List).children) {
+      const line = item.position?.start?.line ?? fallbackLine;
+      let filePath = '';
+      // Find first inlineCode in item
+      visit(item, 'inlineCode', (codeNode) => {
+        if (!filePath && typeof codeNode.value === 'string') {
+          filePath = codeNode.value.trim();
+        }
+      });
+      const fullText = toString(item).trim();
+      if (!filePath) {
+        // Fallback: split on em-dash / hyphen / colon
+        const m = fullText.match(/^([^\s—:-]+)\s*(?:—|--|-|:)\s*(.*)$/);
+        if (m) {
+          refs.push({ path: m[1].trim(), role: m[2].trim(), line });
+        }
+        continue;
+      }
+      const escaped = filePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const role = fullText
+        .replace(new RegExp(`^\`?${escaped}\`?\\s*(?:—|--|-|:)?\\s*`), '')
+        .trim();
+      refs.push({ path: filePath, role, line });
+    }
+  }
+  return refs;
+}
+
+const processor = unified()
+  .use(remarkParse)
+  .use(remarkFrontmatter, ['yaml'])
+  .use(remarkGfm)
+  .use(remarkDirective);
+
+export function parseDoc(raw: string, opts: { id: string; path: string }): ParsedDoc {
+  const tree = processor.parse(raw) as Root;
+  // Run remarkDirective's parser/transformer only if needed — remarkParse with remarkDirective already attaches micromark extensions during parse()!
+  // Still call runSync cleanly for any remark transformations if attached.
+  processor.runSync(tree);
+
+  let rawFrontmatter: Record<string, unknown> = {};
+  const frontmatterErrors: string[] = [];
+
+  for (const child of tree.children) {
+    if (child.type === 'yaml') {
+      try {
+        const parsed = parseYaml(child.value);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          rawFrontmatter = parsed as Record<string, unknown>;
+        } else if (parsed != null) {
+          frontmatterErrors.push('Frontmatter must be a YAML mapping object.');
+        }
+      } catch (err) {
+        frontmatterErrors.push(
+          `Invalid YAML frontmatter: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      break;
+    }
+  }
+
+  const schemaResult = docloopSchema.safeParse(rawFrontmatter);
+  let frontmatter: DocloopFrontmatter & Record<string, unknown>;
+  if (schemaResult.success) {
+    frontmatter = { ...rawFrontmatter, ...schemaResult.data };
+  } else {
+    for (const issue of schemaResult.error.issues) {
+      frontmatterErrors.push(
+        `frontmatter.${issue.path.join('.') || 'root'}: ${issue.message}`,
+      );
+    }
+    frontmatter = { ...rawFrontmatter, status: 'stable' };
+  }
+
+  const slugger = new GithubSlugger();
+  const headings: DocHeading[] = [];
+  const blocks: DocBlock[] = [];
+  const asks: DocAsk[] = [];
+  const decisions: DocDecision[] = [];
+  const embeds: DocEmbed[] = [];
+  const files: DocFileRef[] = [];
+  const anchors = new Set<string>();
+  const links: string[] = [];
+  let hasMermaid = false;
+
+  const firstBodyNode = tree.children.find((n) => n.type !== 'yaml');
+  const startsWithTldr =
+    Boolean(firstBodyNode) &&
+    isDirectiveNode(firstBodyNode) &&
+    firstBodyNode.type === 'containerDirective' &&
+    firstBodyNode.name === 'tldr';
+
+  visit(tree, (node) => {
+    if (node.type === 'heading') {
+      const h = node as Heading;
+      const text = toString(h).trim();
+      const slug = slugger.slug(text);
+      const line = h.position?.start?.line ?? 1;
+      headings.push({ depth: h.depth, slug, text, line });
+      anchors.add(slug);
+      return;
+    }
+
+    if (node.type === 'code') {
+      const code = node as Code;
+      if (code.lang === 'mermaid') {
+        hasMermaid = true;
+      }
+      return;
+    }
+
+    if (node.type === 'link') {
+      if (typeof node.url === 'string') {
+        links.push(node.url);
+      }
+      return;
+    }
+
+    if (!isDirectiveNode(node)) return;
+    if (!DIRECTIVE_BY_NAME.has(node.name)) return;
+
+    const line = node.position?.start?.line ?? 1;
+    const attrs = { ...(node.attributes ?? {}) };
+    const { label, bodyChildren } = extractDirectiveLabel(node);
+
+    blocks.push({ kind: node.name, label, attrs, line });
+
+    if (node.name === 'ask') {
+      const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : undefined;
+      if (id) anchors.add(id);
+      asks.push({
+        id,
+        question: label,
+        line,
+        options: parseAskOptions(bodyChildren),
+      });
+    } else if (node.name === 'decision') {
+      const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : undefined;
+      if (id) anchors.add(id);
+      decisions.push({
+        id,
+        title: label,
+        status: typeof attrs.status === 'string' && attrs.status.trim() ? attrs.status.trim() : 'proposed',
+        supersedes:
+          typeof attrs.supersedes === 'string' && attrs.supersedes.trim()
+            ? attrs.supersedes.trim()
+            : undefined,
+        line,
+      });
+    } else if (node.name === 'embed') {
+      const src = typeof attrs.src === 'string' && attrs.src.trim() ? attrs.src.trim() : undefined;
+      const rawHeight = typeof attrs.height === 'string' ? Number(attrs.height) : undefined;
+      const height = rawHeight && Number.isFinite(rawHeight) && rawHeight > 0 ? rawHeight : undefined;
+      embeds.push({
+        summary: label,
+        src,
+        height,
+        line,
+      });
+    } else if (node.name === 'files') {
+      files.push(...parseFilesList(bodyChildren, line));
+    }
+  });
+
+  return {
+    id: opts.id,
+    path: opts.path,
+    raw,
+    rawFrontmatter,
+    frontmatter,
+    frontmatterErrors,
+    headings,
+    blocks,
+    asks,
+    decisions,
+    embeds,
+    files,
+    anchors,
+    startsWithTldr,
+    hasMermaid,
+    links,
+  };
+}

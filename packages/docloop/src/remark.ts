@@ -1,0 +1,531 @@
+import { visit } from 'unist-util-visit';
+import { toString } from 'mdast-util-to-string';
+import type { Root, Content, Paragraph, Code, List, ListItem, Link, Text, InlineCode } from 'mdast';
+import { DIRECTIVE_BY_NAME } from './vocabulary.js';
+
+export interface DocloopRepoConfig {
+  url: string;
+  branch?: string;
+}
+
+export interface DocloopRemarkOptions {
+  repo?: DocloopRepoConfig;
+  locale?: string;
+}
+
+interface DirectiveLike {
+  type: 'containerDirective' | 'leafDirective' | 'textDirective';
+  name: string;
+  attributes?: Record<string, string | null | undefined> | null;
+  children: Content[];
+  data?: Record<string, unknown>;
+}
+
+interface CustomMdastNode {
+  type: string;
+  data: {
+    hName: string;
+    hProperties: Record<string, unknown>;
+  };
+  children: Array<Content | CustomMdastNode>;
+}
+
+function el(
+  tagName: string,
+  properties: Record<string, unknown>,
+  children: Array<Content | CustomMdastNode> = [],
+): CustomMdastNode {
+  return {
+    type: `docloop_${tagName.replace(/[^a-z0-9_]/gi, '_')}`,
+    data: {
+      hName: tagName,
+      hProperties: properties,
+    },
+    children,
+  };
+}
+
+function textNode(value: string): Text {
+  return { type: 'text', value };
+}
+
+function isDirectiveLike(node: unknown): node is DirectiveLike {
+  if (!node || typeof node !== 'object') return false;
+  const t = (node as { type?: string }).type;
+  return t === 'containerDirective' || t === 'leafDirective' || t === 'textDirective';
+}
+
+function extractLabel(
+  node: DirectiveLike,
+  textContentFn?: (n: Content) => string,
+): {
+  labelText: string;
+  labelChildren: Content[];
+  bodyChildren: Content[];
+} {
+  if (node.type === 'leafDirective') {
+    const labelText = (
+      textContentFn
+        ? textContentFn(node as unknown as Content)
+        : toString(node as unknown as Content)
+    ).trim();
+    return {
+      labelText,
+      labelChildren: (node.children ?? []) as Content[],
+      bodyChildren: [],
+    };
+  }
+  const first = node.children?.[0];
+  if (
+    first &&
+    first.type === 'paragraph' &&
+    first.data &&
+    'directiveLabel' in first.data &&
+    first.data.directiveLabel
+  ) {
+    const labelText = (textContentFn ? textContentFn(first) : toString(first)).trim();
+    return {
+      labelText,
+      labelChildren: first.children as Content[],
+      bodyChildren: node.children.slice(1),
+    };
+  }
+  return {
+    labelText: '',
+    labelChildren: [],
+    bodyChildren: node.children ?? [],
+  };
+}
+
+function buildRepoFileHref(repo: DocloopRepoConfig, filePath: string): string {
+  const base = repo.url.replace(/\/+$/, '');
+  const branch = repo.branch || 'main';
+  const cleanPath = filePath.replace(/^\/+/, '');
+  if (base.includes('gitlab')) {
+    return `${base}/-/blob/${branch}/${cleanPath}`;
+  }
+  return `${base}/blob/${branch}/${cleanPath}`;
+}
+
+function transformFilesBody(
+  bodyChildren: Content[],
+  repo?: DocloopRepoConfig,
+  textContentFn?: (n: Content) => string,
+): Array<Content | CustomMdastNode> {
+  const out: Array<Content | CustomMdastNode> = [];
+  for (const child of bodyChildren) {
+    if (child.type !== 'list') {
+      out.push(child);
+      continue;
+    }
+    const items: CustomMdastNode[] = [];
+    for (const item of (child as List).children as ListItem[]) {
+      let filePath = '';
+      visit(item, 'inlineCode', (codeNode: InlineCode) => {
+        if (!filePath && typeof codeNode.value === 'string') {
+          filePath = codeNode.value.trim();
+        }
+      });
+      const fullText = (textContentFn ? textContentFn(item) : toString(item)).trim();
+      if (!filePath) {
+        const m = fullText.match(/^([^\s—:-]+)\s*(?:—|--|-|:)\s*(.*)$/);
+        if (m) {
+          filePath = m[1].trim();
+        }
+      }
+      if (!filePath) {
+        items.push(el('li', { className: 'docloop-files__item' }, item.children as Content[]));
+        continue;
+      }
+      const escaped = filePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const role = fullText
+        .replace(new RegExp(`^\`?${escaped}\`?\\s*(?:—|--|-|:)?\\s*`), '')
+        .trim();
+
+      const codeEl = el('code', { className: 'docloop-files__path-code' }, [textNode(filePath)]);
+      const pathEl = repo?.url
+        ? el(
+            'a',
+            {
+              className: 'docloop-files__link',
+              href: buildRepoFileHref(repo, filePath),
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            [codeEl],
+          )
+        : el('span', { className: 'docloop-files__path' }, [codeEl]);
+
+      const itemChildren: CustomMdastNode[] = [pathEl];
+      if (role) {
+        itemChildren.push(el('span', { className: 'docloop-files__sep', 'aria-hidden': 'true' }, [textNode(' — ')]));
+        itemChildren.push(el('span', { className: 'docloop-files__role' }, [textNode(role)]));
+      }
+      items.push(el('li', { className: 'docloop-files__item' }, itemChildren));
+    }
+    out.push(el('ul', { className: 'docloop-files__list' }, items));
+  }
+  return out;
+}
+
+function decisionStatusLabel(status: string, isEn: boolean): string {
+  if (isEn) return status;
+  switch (status) {
+    case 'accepted':
+      return '已采纳';
+    case 'superseded':
+      return '已替代';
+    default:
+      return '提议中';
+  }
+}
+
+export function buildDirectiveElement(
+  node: DirectiveLike,
+  options: DocloopRemarkOptions = {},
+  textContentFn?: (n: Content) => string,
+): CustomMdastNode | undefined {
+  if (!DIRECTIVE_BY_NAME.has(node.name)) return undefined;
+  const attrs = node.attributes ?? {};
+  const isEn = (options.locale ?? '').toLowerCase().startsWith('en');
+  const { labelText, labelChildren, bodyChildren } = extractLabel(node, textContentFn);
+
+  switch (node.name) {
+    case 'tldr': {
+      const titleChildren =
+        labelChildren.length > 0
+          ? labelChildren
+          : [textNode(isEn ? 'Key Takeaway & Decisions' : '结论与待决')];
+      return el('section', { className: 'docloop-block docloop-tldr', 'data-docloop': 'tldr' }, [
+        el('header', { className: 'docloop-block__head docloop-tldr__head' }, [
+          el('span', { className: 'docloop-eyebrow' }, [textNode('TL;DR')]),
+          el('span', { className: 'docloop-tldr__title' }, titleChildren),
+        ]),
+        el('div', { className: 'docloop-tldr__body' }, bodyChildren),
+      ]);
+    }
+
+    case 'ask': {
+      const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : '';
+      const headerChildren: Array<Content | CustomMdastNode> = [
+        el('span', { className: 'docloop-eyebrow' }, [
+          textNode(id ? `${isEn ? 'Author Query' : '待拍板'} · #${id}` : isEn ? 'Author Query (missing #id)' : '待拍板（缺少 #id）'),
+        ]),
+        el(
+          'p',
+          { className: 'docloop-ask__question' },
+          labelChildren.length > 0
+            ? labelChildren
+            : [textNode(isEn ? 'Untitled question' : '未填写问题描述')],
+        ),
+      ];
+      const props: Record<string, unknown> = {
+        className: id
+          ? 'docloop-block docloop-ask'
+          : 'docloop-block docloop-ask docloop-ask--invalid',
+        'data-docloop': 'ask',
+        'data-ask-id': id,
+        'data-question': labelText,
+      };
+      if (id) {
+        props.id = id;
+      } else {
+        props['data-missing-id'] = 'true';
+      }
+      return el('docloop-ask', props, [
+        el('header', { className: 'docloop-block__head docloop-ask__head' }, headerChildren),
+        el('div', { className: 'docloop-ask__body' }, bodyChildren),
+      ]);
+    }
+
+    case 'options': {
+      const children: Array<Content | CustomMdastNode> = [];
+      if (labelChildren.length > 0) {
+        children.push(el('p', { className: 'docloop-options__title' }, labelChildren));
+      }
+      children.push(...bodyChildren);
+      return el(
+        'div',
+        { className: 'docloop-block docloop-options', 'data-docloop': 'options' },
+        children,
+      );
+    }
+
+    case 'option': {
+      const chosen =
+        'chosen' in attrs && attrs.chosen !== null && attrs.chosen !== 'false';
+      const headChildren: Array<Content | CustomMdastNode> = [
+        el(
+          'span',
+          { className: 'docloop-option__title' },
+          labelChildren.length > 0 ? labelChildren : [textNode(isEn ? 'Option' : '候选方案')],
+        ),
+      ];
+      if (chosen) {
+        headChildren.push(
+          el('span', { className: 'docloop-badge docloop-badge--chosen' }, [
+            textNode(isEn ? 'Chosen' : '选定'),
+          ]),
+        );
+      }
+      return el(
+        'section',
+        {
+          className: chosen
+            ? 'docloop-option docloop-option--chosen'
+            : 'docloop-option',
+          'data-docloop': 'option',
+          'data-chosen': String(chosen),
+        },
+        [
+          el('header', { className: 'docloop-option__head' }, headChildren),
+          el('div', { className: 'docloop-option__body' }, bodyChildren),
+        ],
+      );
+    }
+
+    case 'decision': {
+      const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : '';
+      const rawStatus =
+        typeof attrs.status === 'string' && attrs.status.trim()
+          ? attrs.status.trim()
+          : 'proposed';
+      const status =
+        rawStatus === 'proposed' || rawStatus === 'accepted' || rawStatus === 'superseded'
+          ? rawStatus
+          : 'proposed';
+      const supersedes =
+        typeof attrs.supersedes === 'string' && attrs.supersedes.trim()
+          ? attrs.supersedes.trim()
+          : '';
+
+      const headChildren: Array<Content | CustomMdastNode> = [
+        el(
+          'span',
+          { className: `docloop-decision__stamp docloop-decision__stamp--${status}`, 'data-status': status },
+          [textNode(decisionStatusLabel(status, isEn))],
+        ),
+      ];
+      if (id) {
+        headChildren.push(
+          el('span', { className: 'docloop-decision__id' }, [textNode(`#${id}`)]),
+        );
+      }
+      headChildren.push(
+        el(
+          'p',
+          { className: 'docloop-decision__title' },
+          labelChildren.length > 0 ? labelChildren : [textNode(isEn ? 'Untitled decision' : '未命名决策')],
+        ),
+      );
+      if (supersedes) {
+        const linkNode: Link = {
+          type: 'link',
+          url: `#${supersedes}`,
+          children: [textNode(`${isEn ? 'Supersedes' : '替代'} #${supersedes}`)],
+        };
+        headChildren.push(
+          el('span', { className: 'docloop-decision__supersedes' }, [linkNode]),
+        );
+      }
+      const props: Record<string, unknown> = {
+        className: `docloop-block docloop-decision docloop-decision--${status}`,
+        'data-docloop': 'decision',
+        'data-decision-id': id,
+        'data-status': status,
+      };
+      if (id) props.id = id;
+      if (supersedes) props['data-supersedes'] = supersedes;
+
+      return el('section', props, [
+        el('header', { className: 'docloop-block__head docloop-decision__head' }, headChildren),
+        el('div', { className: 'docloop-decision__body' }, bodyChildren),
+      ]);
+    }
+
+    case 'risk': {
+      const titleChildren =
+        labelChildren.length > 0
+          ? labelChildren
+          : [textNode(isEn ? 'Cost & Uncertainty' : '代价与不确定性')];
+      return el('aside', { className: 'docloop-block docloop-risk', 'data-docloop': 'risk' }, [
+        el('header', { className: 'docloop-block__head docloop-risk__head' }, [
+          el('span', { className: 'docloop-eyebrow' }, [textNode(isEn ? 'RISK' : '风险与代价')]),
+          el('span', { className: 'docloop-risk__title' }, titleChildren),
+        ]),
+        el('div', { className: 'docloop-risk__body' }, bodyChildren),
+      ]);
+    }
+
+    case 'embed': {
+      const src = typeof attrs.src === 'string' && attrs.src.trim() ? attrs.src.trim() : '';
+      const rawHeight = typeof attrs.height === 'string' ? Number(attrs.height) : 480;
+      const height =
+        Number.isFinite(rawHeight) && rawHeight > 0 ? Math.round(rawHeight) : 480;
+      const summary = labelText || (isEn ? 'Interactive embed' : '交互演示画布');
+      const barChildren: Array<Content | CustomMdastNode> = [
+        el('span', { className: 'docloop-eyebrow' }, [textNode('INTERACTIVE')]),
+        el(
+          'span',
+          { className: 'docloop-embed__summary' },
+          labelChildren.length > 0 ? labelChildren : [textNode(summary)],
+        ),
+      ];
+      if (src) {
+        barChildren.push(
+          el(
+            'a',
+            {
+              className: 'docloop-embed__open',
+              href: src,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              title: isEn ? 'Open in new tab' : '在新标签页打开',
+            },
+            [textNode('↗')],
+          ),
+        );
+      }
+
+      const children: Array<Content | CustomMdastNode> = [
+        el('div', { className: 'docloop-embed__bar' }, barChildren),
+      ];
+      if (src) {
+        children.push(
+          el('iframe', {
+            className: 'docloop-embed__frame',
+            src,
+            title: summary,
+            height: String(height),
+            loading: 'lazy',
+            sandbox: 'allow-scripts allow-same-origin',
+            style: `height:${height}px`,
+          }),
+        );
+      } else {
+        children.push(
+          el('p', { className: 'docloop-embed__missing' }, [
+            textNode(isEn ? 'Missing embed src attribute.' : '缺少 embed 的 src 属性。'),
+          ]),
+        );
+      }
+
+      return el(
+        'docloop-embed',
+        {
+          className: 'docloop-block docloop-embed',
+          'data-docloop': 'embed',
+          'data-src': src,
+          'data-height': String(height),
+          'data-summary': summary,
+        },
+        children,
+      );
+    }
+
+    case 'files': {
+      const titleChildren =
+        labelChildren.length > 0
+          ? labelChildren
+          : [textNode(isEn ? 'Code Map' : '关联代码地图')];
+      const transformed = transformFilesBody(bodyChildren, options.repo, textContentFn);
+      return el('section', { className: 'docloop-block docloop-files', 'data-docloop': 'files' }, [
+        el('header', { className: 'docloop-block__head docloop-files__head' }, [
+          el('span', { className: 'docloop-eyebrow' }, [textNode('FILES')]),
+          el('span', { className: 'docloop-files__title' }, titleChildren),
+        ]),
+        el('div', { className: 'docloop-files__body' }, transformed),
+      ]);
+    }
+
+    default:
+      return undefined;
+  }
+}
+
+function escapeHtmlText(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+export function buildMermaidElement(codeValue: string): CustomMdastNode {
+  return el(
+    'docloop-mermaid',
+    {
+      className: 'docloop-block docloop-mermaid',
+      'data-docloop': 'mermaid',
+    },
+    [
+      el('div', { className: 'docloop-mermaid__stage', 'aria-live': 'polite' }, []),
+      // Use raw html <pre> without <code> child so indentation stays intact and astro-expressive-code ignores it
+      {
+        type: 'html',
+        value: `<pre class="docloop-mermaid__source">${escapeHtmlText(codeValue)}</pre>`,
+      } as unknown as Content,
+    ],
+  );
+}
+
+function transformChildren(
+  children: Content[],
+  options: DocloopRemarkOptions,
+): Content[] {
+  return children.map((child) => {
+    if ('children' in child && Array.isArray(child.children)) {
+      (child as { children: Content[] }).children = transformChildren(
+        child.children as Content[],
+        options,
+      );
+    }
+    if (child.type === 'code' && (child as Code).lang === 'mermaid') {
+      return buildMermaidElement((child as Code).value) as unknown as Content;
+    }
+    if (isDirectiveLike(child) && child.type !== 'textDirective') {
+      const built = buildDirectiveElement(child, options);
+      if (built) return built as unknown as Content;
+    }
+    return child;
+  });
+}
+
+/**
+ * Unified / remark plugin for docloop directives and mermaid fences.
+ * Must run BEFORE Starlight's remarkDirectivesRestoration.
+ */
+export function remarkDocloop(options: DocloopRemarkOptions = {}) {
+  return function transformer(tree: Root) {
+    tree.children = transformChildren(tree.children as Content[], options) as Root['children'];
+  };
+}
+
+/**
+ * Sätteri mdast plugin factory (used by Astro 7.4's default satteri markdown processor).
+ * Registered before starlightDirectivesRestoration.
+ */
+export function satteriDocloopPlugin(
+  resolveOptions?:
+    | DocloopRemarkOptions
+    | ((fileURL: URL | undefined) => DocloopRemarkOptions),
+) {
+  return function satteriPluginFactory(ctx: { fileURL?: URL }) {
+    const opts =
+      typeof resolveOptions === 'function'
+        ? resolveOptions(ctx.fileURL)
+        : resolveOptions ?? {};
+
+    return {
+      name: 'docloop-directives',
+      containerDirective(node: DirectiveLike, visitorCtx: { textContent: (n: Content) => string }) {
+        return buildDirectiveElement(node, opts, (n) => visitorCtx.textContent(n));
+      },
+      leafDirective(node: DirectiveLike, visitorCtx: { textContent: (n: Content) => string }) {
+        return buildDirectiveElement(node, opts, (n) => visitorCtx.textContent(n));
+      },
+      code(node: Code) {
+        if (node.lang === 'mermaid') {
+          return buildMermaidElement(node.value);
+        }
+        return undefined;
+      },
+    };
+  };
+}

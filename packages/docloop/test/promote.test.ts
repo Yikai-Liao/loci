@@ -1,0 +1,104 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { appendFeedbackEvent } from '../src/feedback.js';
+import { promoteDoc } from '../src/promote.js';
+
+const FIXTURE_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'fixtures/sample-repo',
+);
+
+const tempDirs: string[] = [];
+
+async function makeTempRepoCopy(): Promise<{ repoRoot: string; siteRoot: string }> {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'docloop-promote-'));
+  tempDirs.push(tmp);
+  await fs.cp(FIXTURE_DIR, tmp, { recursive: true });
+  execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
+  return { repoRoot: tmp, siteRoot: path.join(tmp, 'docs') };
+}
+
+afterEach(async () => {
+  await Promise.all(tempDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
+  tempDirs.length = 0;
+});
+
+describe('promoteDoc', () => {
+  it('blocks promote while pending feedback or asks remain, then succeeds once cleared', async () => {
+    const { siteRoot } = await makeTempRepoCopy();
+
+    // Gate 1: pending feedback fb_open_1 blocks promote
+    await expect(promoteDoc(siteRoot, 'drafts/feature-a', 'design/feature-a')).rejects.toThrow(
+      /pending feedback/,
+    );
+
+    // Resolve the feedback
+    await appendFeedbackEvent(path.join(siteRoot, '.docloop/feedback'), {
+      doc: 'drafts/feature-a',
+      anchor: '架构交互',
+      kind: 'resolve',
+      ref: 'fb_open_1',
+      text: '已补充状态色',
+      author: 'agent',
+    });
+
+    // Gate 2: add an ask and ensure it blocks
+    const draftPath = path.join(siteRoot, 'src/content/docs/drafts/feature-a.md');
+    const orig = await fs.readFile(draftPath, 'utf8');
+    await fs.writeFile(
+      draftPath,
+      `${orig}\n:::ask[还没拍板]{#open}\n- A\n- B\n:::\n`,
+      'utf8',
+    );
+    await expect(promoteDoc(siteRoot, 'drafts/feature-a', 'design/feature-a')).rejects.toThrow(
+      /:::ask/,
+    );
+
+    // Restore without ask and promote
+    await fs.writeFile(draftPath, orig, 'utf8');
+    const result = await promoteDoc(
+      siteRoot,
+      'drafts/feature-a',
+      'design/feature-a',
+      new Date('2026-12-02T12:00:00Z'),
+    );
+
+    expect(result.fromId).toBe('drafts/feature-a');
+    expect(result.toId).toBe('design/feature-a');
+    expect(result.movedEmbedDir).toBe(true);
+    expect(result.deletedFeedbackLog).toBe(true);
+    expect(result.rewrittenDocs).toEqual(['design/core']);
+
+    // Old draft & feedback log are gone
+    await expect(fs.access(draftPath)).rejects.toThrow();
+    await expect(
+      fs.access(path.join(siteRoot, '.docloop/feedback/drafts/feature-a.jsonl')),
+    ).rejects.toThrow();
+
+    // New doc has status: stable, updated: 2026-12-02, rewritten embed src
+    const movedDoc = await fs.readFile(
+      path.join(siteRoot, 'src/content/docs/design/feature-a.md'),
+      'utf8',
+    );
+    expect(movedDoc).toContain('status: stable');
+    expect(movedDoc).toContain('updated: 2026-12-02');
+    expect(movedDoc).toContain('/embeds/design/feature-a/demo.html');
+
+    // Moved embed file exists at new path
+    await expect(
+      fs.access(path.join(siteRoot, 'public/embeds/design/feature-a/demo.html')),
+    ).resolves.toBeUndefined();
+
+    // Link in design/core.md was rewritten
+    const coreDoc = await fs.readFile(
+      path.join(siteRoot, 'src/content/docs/design/core.md'),
+      'utf8',
+    );
+    expect(coreDoc).toContain('(/design/feature-a/)');
+    expect(coreDoc).not.toContain('(/drafts/feature-a/)');
+  });
+});

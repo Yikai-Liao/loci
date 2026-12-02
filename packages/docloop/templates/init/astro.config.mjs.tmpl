@@ -1,0 +1,27 @@
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+import docloop from 'docloop';
+
+export default defineConfig({
+  integrations: [
+    starlight({
+      title: '{{title}}',
+      plugins: [docloop()],
+      sidebar: [
+        { label: '首页', slug: 'index' },
+        {
+          label: '草稿区',
+          autogenerate: { directory: 'drafts' },
+        },
+        {
+          label: '架构与决策',
+          autogenerate: { directory: 'design' },
+        },
+        {
+          label: '指南',
+          autogenerate: { directory: 'guides' },
+        },
+      ],
+    }),
+  ],
+});
