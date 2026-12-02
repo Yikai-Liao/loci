@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>3D 交互几何与粒子引擎演示</title>
+    <link rel="stylesheet" href="/docloop/fonts.css" />
+    <link rel="stylesheet" href="/docloop/tokens.css" />
+    <style>
+      #scene3d { cursor: grab; touch-action: none; }
+      #scene3d:active { cursor: grabbing; }
+      .hud { position: absolute; left: 12px; bottom: 10px; pointer-events: none; }
+    </style>
+  </head>
+  <body class="dl-paper dl-app">
+    <div class="dl-toolbar">
+      <button class="dl-btn is-active" data-scene="icosa">二十面体 + 轨道环</button>
+      <button class="dl-btn" data-scene="knot">3D 环形结（Torus Knot）</button>
+      <button class="dl-btn" data-scene="galaxy">3D 螺旋星云粒子</button>
+      <button class="dl-btn" id="btn-wire">着色: 实体+线框</button>
+      <button class="dl-btn" id="btn-spin">自动旋转: 开</button>
+      <span class="dl-spacer"></span>
+      <span class="dl-chip" id="fps">60 fps</span>
+    </div>
+
+    <div class="dl-stage" style="--dl-stage-h: 390px;">
+      <canvas id="scene3d"></canvas>
+      <div class="dl-chip hud" id="hud">拖拽旋转视角 · 滚轮缩放 · 全屏自适应</div>
+    </div>
+
+    <script src="/docloop/guest.js"></script>
+    <script>
+      const canvas = document.getElementById('scene3d');
+      const ctx = canvas.getContext('2d');
+      const fpsEl = document.getElementById('fps');
+      const hudEl = document.getElementById('hud');
+      const btnWire = document.getElementById('btn-wire');
+      const btnSpin = document.getElementById('btn-spin');
+
+      let activeScene = 'icosa', solidMode = true, autoSpin = true;
+      let rotX = 0.42, rotY = 0.65, zoom = 1.05, dragging = false, lastPointer = { x: 0, y: 0 };
+
+      function buildIcosahedron() {
+        const phi = (1 + Math.sqrt(5)) / 2;
+        const raw = [[-1,phi,0],[1,phi,0],[-1,-phi,0],[1,-phi,0],[0,-1,phi],[0,1,phi],[0,-1,-phi],[0,1,-phi],[phi,0,-1],[phi,0,1],[-phi,0,-1],[-phi,0,1]];
+        const verts = raw.map(([x, y, z]) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; });
+        const faces = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+        const ring = Array.from({ length: 64 }, (_, i) => {
+          const a = (i / 64) * Math.PI * 2;
+          return [Math.cos(a) * 1.68, Math.sin(a * 2) * 0.14, Math.sin(a) * 1.68];
+        });
+        return { verts, faces, ring };
+      }
+
+      function buildTorusKnot(p = 2, q = 3, segs = 96, radial = 8) {
+        const verts = [], faces = [], tubeR = 0.24;
+        const knotPos = (t) => {
+          const r = Math.cos(q * t) + 2;
+          return [r * Math.cos(p * t) * 0.45, r * Math.sin(p * t) * 0.45, -Math.sin(q * t) * 0.55];
+        };
+        for (let i = 0; i < segs; i++) {
+          const t = (i / segs) * Math.PI * 2;
+          const p0 = knotPos(t), p1 = knotPos(t + 0.01);
+          const tx = p1[0] - p0[0], ty = p1[1] - p0[1], tz = p1[2] - p0[2];
+          const tl = Math.hypot(tx, ty, tz) || 1;
+          const T = [tx / tl, ty / tl, tz / tl];
+          const up = Math.abs(T[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+          const nx = T[1] * up[2] - T[2] * up[1], ny = T[2] * up[0] - T[0] * up[2], nz = T[0] * up[1] - T[1] * up[0];
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          const N = [nx / nl, ny / nl, nz / nl];
+          const B = [T[1] * N[2] - T[2] * N[1], T[2] * N[0] - T[0] * N[2], T[0] * N[1] - T[1] * N[0]];
+          for (let j = 0; j < radial; j++) {
+            const a = (j / radial) * Math.PI * 2, ca = Math.cos(a) * tubeR, sa = Math.sin(a) * tubeR;
+            verts.push([p0[0] + N[0] * ca + B[0] * sa, p0[1] + N[1] * ca + B[1] * sa, p0[2] + N[2] * ca + B[2] * sa]);
+          }
+        }
+        for (let i = 0; i < segs; i++) {
+          const ni = (i + 1) % segs;
+          for (let j = 0; j < radial; j++) {
+            const nj = (j + 1) % radial;
+            faces.push([i * radial + j, ni * radial + j, ni * radial + nj, i * radial + nj]);
+          }
+        }
+        return { verts, faces };
+      }
+
+      function buildGalaxy(count = 480) {
+        return Array.from({ length: count }, (_, i) => {
+          const arm = i % 3;
+          const radius = Math.pow(Math.random(), 0.7) * 1.85;
+          const spin = radius * 2.6 + (arm * Math.PI * 2) / 3;
+          const scatter = (Math.random() - 0.5) * 0.28 * (0.4 + radius);
+          return {
+            pos: [Math.cos(spin) * radius + scatter, (Math.random() - 0.5) * 0.38 * Math.exp(-radius * 0.55), Math.sin(spin) * radius + (Math.random() - 0.5) * 0.25],
+            arm,
+            size: 1.5 + Math.random() * 2.4,
+          };
+        });
+      }
+
+      const icosa = buildIcosahedron(), knot = buildTorusKnot(), galaxy = buildGalaxy();
+
+      function rotate3D([x, y, z], rx, ry) {
+        const cy = Math.cos(ry), sy = Math.sin(ry), x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
+        const cx = Math.cos(rx), sx = Math.sin(rx);
+        return [x1, y * cx - z1 * sx, y * sx + z1 * cx];
+      }
+
+      function project([x, y, z], w, h) {
+        const camDist = 4.2 / zoom;
+        const fov = Math.min(w, h) * 0.92;
+        const depth = camDist + z;
+        const scale = fov / Math.max(0.4, depth);
+        return { sx: w / 2 + x * scale, sy: h / 2 - y * scale, depth, scale };
+      }
+
+      document.querySelectorAll('[data-scene]').forEach((btn) =>
+        btn.addEventListener('click', () => {
+          activeScene = btn.dataset.scene;
+          document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('is-active', b.dataset.scene === activeScene));
+        }),
+      );
+      btnWire.addEventListener('click', () => { solidMode = !solidMode; btnWire.textContent = solidMode ? '着色: 实体+线框' : '着色: 纯手绘线框'; });
+      btnSpin.addEventListener('click', () => { autoSpin = !autoSpin; btnSpin.textContent = autoSpin ? '自动旋转: 开' : '自动旋转: 关'; });
+      canvas.addEventListener('pointerdown', (e) => { dragging = true; lastPointer = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        rotY += (e.clientX - lastPointer.x) * 0.008;
+        rotX = Math.max(-1.45, Math.min(1.45, rotX + (e.clientY - lastPointer.y) * 0.008));
+        lastPointer = { x: e.clientX, y: e.clientY };
+      });
+      const endDrag = () => { dragging = false; };
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+      canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = Math.max(0.55, Math.min(2.1, zoom - e.deltaY * 0.001)); }, { passive: false });
+
+      function drawMesh(mesh, w, h, pal, accentHue) {
+        const transformed = mesh.verts.map((v) => rotate3D(v, rotX, rotY));
+        const projected = transformed.map((v) => project(v, w, h));
+        const light = [0.45, 0.72, -0.52], lLen = Math.hypot(...light);
+        const list = mesh.faces.map((f) => {
+          const [a, b, c] = [transformed[f[0]], transformed[f[1]], transformed[f[2]]];
+          const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+          const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          const nLen = Math.hypot(nx, ny, nz) || 1;
+          const ndotl = Math.abs((nx * light[0] + ny * light[1] + nz * light[2]) / (nLen * lLen));
+          const avgZ = f.reduce((s, idx) => s + transformed[idx][2], 0) / f.length;
+          return { f, avgZ, ndotl };
+        }).sort((a, b) => b.avgZ - a.avgZ);
+
+        for (const item of list) {
+          ctx.beginPath();
+          item.f.forEach((idx, i) => { const p = projected[idx]; if (i === 0) ctx.moveTo(p.sx, p.sy); else ctx.lineTo(p.sx, p.sy); });
+          ctx.closePath();
+          if (solidMode) {
+            const lum = pal.dark ? Math.round(24 + item.ndotl * 34) : Math.round(58 + item.ndotl * 30);
+            ctx.fillStyle = `hsla(${accentHue}, 72%, ${lum}%, 0.78)`;
+            ctx.fill();
+          }
+          ctx.strokeStyle = solidMode ? pal.ink : pal.accent;
+          ctx.lineWidth = solidMode ? 1.15 : 1.35;
+          ctx.stroke();
+        }
+      }
+
+      let frames = 0, fpsMark = performance.now(), lastFrame = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, (now - lastFrame) / 1000);
+        lastFrame = now;
+        if (autoSpin && !dragging) { rotY += dt * 0.65; rotX += Math.sin(now * 0.0008) * dt * 0.12; }
+        frames++;
+        if (now - fpsMark >= 500) { fpsEl.textContent = `${Math.round((frames * 1000) / (now - fpsMark))} fps`; frames = 0; fpsMark = now; }
+
+        const pal = window.DocloopGuest.readThemePalette();
+        const { width, height, dpr } = window.DocloopGuest.fitCanvas(canvas);
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, width, height);
+
+        if (activeScene === 'icosa') {
+          const ringT = icosa.ring.map((p) => { const r = rotate3D(p, rotX + 0.35, rotY * 1.4); return { ...project(r, width, height), z: r[2] }; });
+          ringT.filter((p) => p.z > 0).forEach((p) => { ctx.fillStyle = pal.danger; ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.arc(p.sx, p.sy, 2.8, 0, Math.PI * 2); ctx.fill(); });
+          ctx.globalAlpha = 1;
+          drawMesh(icosa, width, height, pal, 215);
+          ringT.filter((p) => p.z <= 0).forEach((p) => { ctx.fillStyle = pal.danger; ctx.beginPath(); ctx.arc(p.sx, p.sy, 3.6, 0, Math.PI * 2); ctx.fill(); });
+          hudEl.textContent = `二十面体 (20 面) + 64 轨道粒子 · 缩放 ${zoom.toFixed(2)}x`;
+        } else if (activeScene === 'knot') {
+          drawMesh(knot, width, height, pal, 152);
+          hudEl.textContent = `Torus Knot (p=2, q=3 · ${knot.faces.length} 四边面) · 缩放 ${zoom.toFixed(2)}x`;
+        } else {
+          const colors = [pal.accent, pal.danger, pal.success];
+          const pts = galaxy.map((g) => { const r = rotate3D(g.pos, rotX, rotY); return { ...project(r, width, height), z: r[2], arm: g.arm, size: g.size }; }).sort((a, b) => b.z - a.z);
+          for (const p of pts) {
+            ctx.globalAlpha = Math.max(0.18, Math.min(1, (5.5 - p.depth) / 3.2));
+            ctx.fillStyle = colors[p.arm];
+            ctx.beginPath(); ctx.arc(p.sx, p.sy, p.size * (p.scale / 95), 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          hudEl.textContent = `3D 螺旋星云（${galaxy.length} 粒子深度排序）· 缩放 ${zoom.toFixed(2)}x`;
+        }
+
+        ctx.restore();
+        requestAnimationFrame(loop);
+      }
+
+      requestAnimationFrame(loop);
+      void window.DocloopGuest?.connectGuest({ caps: ['theme', 'frame'] });
+    </script>
+  </body>
+</html>

@@ -13,7 +13,7 @@ export default defineConfig({
       plugins: [
         docloop({
           repo: {
-            url: 'https://github.com/example/docloop',
+            url: 'https://github.com/Yikai-Liao/loci',
             branch: 'main',
           },
         }),

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>白板贪吃蛇小游戏</title>
+    <link rel="stylesheet" href="/docloop/fonts.css" />
+    <link rel="stylesheet" href="/docloop/tokens.css" />
+    <style>
+      .side { display: flex; flex-direction: column; gap: 10px; }
+      .score-num { font-family: var(--dl-font-mono); font-size: 28px; font-weight: 700; color: var(--dl-accent); line-height: 1.1; }
+      .meta-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--dl-ink-soft); margin-top: 6px; }
+      .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+      .dpad button { padding: 8px 0; font-weight: 700; }
+      .dpad .empty { visibility: hidden; }
+      .hint { font-size: 12px; color: var(--dl-ink-soft); line-height: 1.45; margin: 10px 0 0; }
+    </style>
+  </head>
+  <body class="dl-paper dl-app">
+    <div class="dl-split dl-split--sidebar" style="--dl-stage-h: 360px;">
+      <div class="dl-stage">
+        <canvas id="game"></canvas>
+      </div>
+      <div class="side">
+        <div class="dl-panel">
+          <div style="font-size:12px;color:var(--dl-ink-soft)">当前得分</div>
+          <div class="score-num" id="score">0</div>
+          <div class="meta-row">
+            <span>最高分：<strong id="best">0</strong></span>
+            <span id="status">AI 演示中</span>
+          </div>
+        </div>
+        <div class="dl-panel">
+          <div class="dl-toolbar">
+            <button class="dl-btn" id="btn-toggle">暂停</button>
+            <button class="dl-btn" id="btn-restart">重开</button>
+            <button class="dl-btn is-active" id="btn-auto">AI 演示: 开</button>
+          </div>
+          <div class="dpad" aria-label="方向控制">
+            <span class="empty"></span>
+            <button class="dl-btn" data-dir="0,-1">↑</button>
+            <span class="empty"></span>
+            <button class="dl-btn" data-dir="-1,0">←</button>
+            <button class="dl-btn" data-dir="0,1">↓</button>
+            <button class="dl-btn" data-dir="1,0">→</button>
+          </div>
+          <p class="hint">点画布或按 <strong>方向键 / WASD</strong> 接管操作；默认开启 AI 演示，随时按键切手动。</p>
+        </div>
+      </div>
+    </div>
+
+    <script src="/docloop/guest.js"></script>
+    <script>
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const scoreEl = document.getElementById('score');
+      const bestEl = document.getElementById('best');
+      const statusEl = document.getElementById('status');
+      const btnToggle = document.getElementById('btn-toggle');
+      const btnRestart = document.getElementById('btn-restart');
+      const btnAuto = document.getElementById('btn-auto');
+
+      const COLS = 22, ROWS = 16;
+      let snake = [], dir = { x: 1, y: 0 }, nextDir = { x: 1, y: 0 }, food = { x: 14, y: 8 };
+      let particles = [], score = 0, best = 0, paused = false, gameOver = false, autoPilot = true;
+
+      function spawnFood() {
+        const occupied = new Set(snake.map((s) => `${s.x},${s.y}`));
+        const free = [];
+        for (let x = 0; x < COLS; x++)
+          for (let y = 0; y < ROWS; y++)
+            if (!occupied.has(`${x},${y}`)) free.push({ x, y });
+        if (free.length > 0) food = free[Math.floor(Math.random() * free.length)];
+      }
+
+      function reset() {
+        snake = [{ x: 6, y: 8 }, { x: 5, y: 8 }, { x: 4, y: 8 }, { x: 3, y: 8 }];
+        dir = { x: 1, y: 0 }; nextDir = { x: 1, y: 0 };
+        particles = []; score = 0; gameOver = false; paused = false;
+        scoreEl.textContent = '0';
+        statusEl.textContent = autoPilot ? 'AI 演示中' : '手动游玩';
+        btnToggle.textContent = '暂停';
+        spawnFood();
+      }
+
+      function burst(gx, gy, color) {
+        for (let i = 0; i < 14; i++) {
+          const angle = (Math.PI * 2 * i) / 14 + Math.random() * 0.4;
+          const speed = 1.2 + Math.random() * 2.8;
+          particles.push({ x: gx + 0.5, y: gy + 0.5, vx: Math.cos(angle) * speed * 0.12, vy: Math.sin(angle) * speed * 0.12, life: 1, color });
+        }
+      }
+
+      function chooseAutoDir() {
+        const head = snake[0];
+        const bodySet = new Set(snake.slice(0, -1).map((s) => `${s.x},${s.y}`));
+        const safe = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]
+          .filter((d) => !(d.x === -dir.x && d.y === -dir.y))
+          .filter((d) => {
+            const nx = head.x + d.x, ny = head.y + d.y;
+            return nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !bodySet.has(`${nx},${ny}`);
+          });
+        if (!safe.length) return dir;
+        safe.sort((a, b) =>
+          (Math.abs(head.x + a.x - food.x) + Math.abs(head.y + a.y - food.y)) -
+          (Math.abs(head.x + b.x - food.x) + Math.abs(head.y + b.y - food.y)),
+        );
+        return safe[0];
+      }
+
+      function setManualDir(dx, dy) {
+        if (autoPilot) {
+          autoPilot = false;
+          btnAuto.textContent = 'AI 演示: 关';
+          btnAuto.classList.remove('is-active');
+          statusEl.textContent = '手动游玩';
+        }
+        if (gameOver) reset();
+        if (dx === -dir.x && dy === -dir.y) return;
+        nextDir = { x: dx, y: dy };
+      }
+
+      window.addEventListener('keydown', (e) => {
+        const map = { ArrowUp: [0, -1], w: [0, -1], W: [0, -1], ArrowDown: [0, 1], s: [0, 1], S: [0, 1], ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0], ArrowRight: [1, 0], d: [1, 0], D: [1, 0] };
+        if (map[e.key]) { e.preventDefault(); setManualDir(map[e.key][0], map[e.key][1]); }
+        else if (e.key === ' ') { e.preventDefault(); paused = !paused; btnToggle.textContent = paused ? '继续' : '暂停'; }
+      });
+      document.querySelectorAll('[data-dir]').forEach((b) =>
+        b.addEventListener('click', () => { const [dx, dy] = b.dataset.dir.split(',').map(Number); setManualDir(dx, dy); }),
+      );
+      btnToggle.addEventListener('click', () => {
+        if (gameOver) { reset(); return; }
+        paused = !paused; btnToggle.textContent = paused ? '继续' : '暂停';
+        statusEl.textContent = paused ? '已暂停' : autoPilot ? 'AI 演示中' : '手动游玩';
+      });
+      btnRestart.addEventListener('click', reset);
+      btnAuto.addEventListener('click', () => {
+        autoPilot = !autoPilot;
+        btnAuto.textContent = autoPilot ? 'AI 演示: 开' : 'AI 演示: 关';
+        btnAuto.classList.toggle('is-active', autoPilot);
+        statusEl.textContent = paused ? '已暂停' : autoPilot ? 'AI 演示中' : '手动游玩';
+        if (gameOver && autoPilot) reset();
+      });
+
+      function stepLogic() {
+        if (paused || gameOver) return;
+        if (autoPilot) nextDir = chooseAutoDir();
+        dir = nextDir;
+        const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+        if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS || snake.some((s) => s.x === head.x && s.y === head.y)) {
+          gameOver = true; statusEl.textContent = '撞到了！点重开';
+          if (autoPilot) setTimeout(reset, 1200);
+          return;
+        }
+        snake.unshift(head);
+        if (head.x === food.x && head.y === food.y) {
+          score += 10; if (score > best) best = score;
+          scoreEl.textContent = String(score); bestEl.textContent = String(best);
+          burst(food.x, food.y, window.DocloopGuest.readThemePalette().danger);
+          spawnFood();
+        } else snake.pop();
+      }
+
+      let lastStep = performance.now();
+      function render(now) {
+        if (now - lastStep > 115) { lastStep = now; stepLogic(); }
+        const pal = window.DocloopGuest.readThemePalette();
+        const { width, height, dpr } = window.DocloopGuest.fitCanvas(canvas);
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, width, height);
+
+        const padBox = 12;
+        const cell = Math.min((width - padBox * 2) / COLS, (height - padBox * 2) / ROWS);
+        const ox = (width - cell * COLS) / 2;
+        const oy = (height - cell * ROWS) / 2;
+
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= COLS; x++) { ctx.beginPath(); ctx.moveTo(ox + x * cell, oy); ctx.lineTo(ox + x * cell, oy + ROWS * cell); ctx.stroke(); }
+        for (let y = 0; y <= ROWS; y++) { ctx.beginPath(); ctx.moveTo(ox, oy + y * cell); ctx.lineTo(ox + COLS * cell, oy + y * cell); ctx.stroke(); }
+
+        const pulse = 1 + Math.sin(now / 180) * 0.14;
+        ctx.beginPath();
+        ctx.arc(ox + (food.x + 0.5) * cell, oy + (food.y + 0.5) * cell, cell * 0.34 * pulse, 0, Math.PI * 2);
+        ctx.fillStyle = pal.danger; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = pal.ink; ctx.stroke();
+
+        snake.forEach((seg, idx) => {
+          const pad = idx === 0 ? 1.5 : 3;
+          ctx.fillStyle = idx === 0 ? pal.accent : pal.success;
+          ctx.strokeStyle = pal.ink; ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(ox + seg.x * cell + pad, oy + seg.y * cell + pad, cell - pad * 2, cell - pad * 2, 5);
+          ctx.fill(); ctx.stroke();
+        });
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx; p.y += p.vy; p.life -= 0.04;
+          if (p.life <= 0) { particles.splice(i, 1); continue; }
+          ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(ox + p.x * cell, oy + p.y * cell, 3.5 * p.life, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        if (gameOver) {
+          ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(ox, oy, cell * COLS, cell * ROWS);
+          ctx.fillStyle = '#fff'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(`GAME OVER · 得分 ${score}`, width / 2, height / 2);
+        }
+        ctx.restore();
+        requestAnimationFrame(render);
+      }
+
+      reset();
+      requestAnimationFrame(render);
+      void window.DocloopGuest?.connectGuest({ caps: ['theme', 'frame'] });
+    </script>
+  </body>
+</html>

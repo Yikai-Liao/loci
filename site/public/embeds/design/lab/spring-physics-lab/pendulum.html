@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>弹簧物理动画实验室</title>
+    <link rel="stylesheet" href="/docloop/fonts.css" />
+    <link rel="stylesheet" href="/docloop/tokens.css" />
+    <style>
+      #spring-canvas { cursor: grab; touch-action: none; }
+      #spring-canvas:active { cursor: grabbing; }
+      .sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; flex: 0 0 auto; }
+      .slider-row { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dl-ink-soft); }
+      .slider-row input[type='range'] { width: 100%; accent-color: var(--dl-accent); }
+    </style>
+  </head>
+  <body class="dl-paper dl-app">
+    <div class="dl-toolbar">
+      <button class="dl-btn is-active" data-preset="bouncy">欠阻尼 · 弹性回弹</button>
+      <button class="dl-btn" data-preset="critical">临界阻尼 · 丝滑落位</button>
+      <button class="dl-btn" data-preset="heavy">过阻尼 · 粘滞阻力</button>
+      <button class="dl-btn" id="btn-impulse">弹一下</button>
+      <span class="dl-spacer"></span>
+      <span class="dl-chip" id="readout">k=180 · c=8</span>
+    </div>
+
+    <div class="dl-split dl-split--wide-left" style="--dl-panel-h: 260px;">
+      <div class="dl-panel">
+        <div class="dl-panel__head">
+          <span>可拖拽弹簧质点（按住彩色球拖动后松手）</span>
+          <span class="dl-chip" id="energy">v=0 px/s</span>
+        </div>
+        <canvas id="spring-canvas"></canvas>
+      </div>
+      <div class="dl-panel">
+        <div class="dl-panel__head">
+          <span>实时位移响应曲线 x(t)</span>
+          <span class="dl-chip">60fps 欧拉积分</span>
+        </div>
+        <canvas id="wave-canvas"></canvas>
+      </div>
+    </div>
+
+    <div class="sliders">
+      <label class="slider-row">
+        <span>刚度 Stiffness (k): <strong id="k-val">180</strong></span>
+        <input id="k-slider" type="range" min="40" max="420" value="180" />
+      </label>
+      <label class="slider-row">
+        <span>阻尼 Damping (c): <strong id="c-val">8</strong></span>
+        <input id="c-slider" type="range" min="1" max="50" value="8" />
+      </label>
+    </div>
+
+    <script src="/docloop/guest.js"></script>
+    <script>
+      const springCanvas = document.getElementById('spring-canvas');
+      const waveCanvas = document.getElementById('wave-canvas');
+      const sCtx = springCanvas.getContext('2d');
+      const wCtx = waveCanvas.getContext('2d');
+      const kSlider = document.getElementById('k-slider');
+      const cSlider = document.getElementById('c-slider');
+      const kVal = document.getElementById('k-val');
+      const cVal = document.getElementById('c-val');
+      const readout = document.getElementById('readout');
+      const energyEl = document.getElementById('energy');
+
+      let k = 180, c = 8, px = 0, py = 75, vx = 0, vy = 0, dragging = false;
+      const trail = [];
+      const waveHistory = new Array(180).fill(0);
+
+      function syncReadout() {
+        kVal.textContent = String(k);
+        cVal.textContent = String(c);
+        readout.textContent = `k=${k} · c=${c}`;
+      }
+
+      function setPreset(name) {
+        document.querySelectorAll('[data-preset]').forEach((b) =>
+          b.classList.toggle('is-active', b.dataset.preset === name),
+        );
+        if (name === 'bouncy') { k = 190; c = 5; }
+        else if (name === 'critical') { k = 180; c = Math.round(2 * Math.sqrt(180)); }
+        else if (name === 'heavy') { k = 100; c = 42; }
+        kSlider.value = String(k);
+        cSlider.value = String(c);
+        syncReadout();
+        px = 95; py = -48; vx = 0; vy = 0;
+      }
+
+      document.querySelectorAll('[data-preset]').forEach((b) =>
+        b.addEventListener('click', () => setPreset(b.dataset.preset)),
+      );
+      document.getElementById('btn-impulse').addEventListener('click', () => {
+        vx += (Math.random() - 0.5) * 900;
+        vy += (Math.random() - 0.5) * 700 + 260;
+      });
+      kSlider.addEventListener('input', () => { k = Number(kSlider.value); syncReadout(); });
+      cSlider.addEventListener('input', () => { c = Number(cSlider.value); syncReadout(); });
+
+      function pointerToLocal(ev) {
+        const rect = springCanvas.getBoundingClientRect();
+        return { x: ev.clientX - rect.left - rect.width / 2, y: ev.clientY - rect.top - rect.height / 2 };
+      }
+      springCanvas.addEventListener('pointerdown', (ev) => {
+        dragging = true;
+        springCanvas.setPointerCapture(ev.pointerId);
+        const pt = pointerToLocal(ev);
+        px = pt.x; py = pt.y; vx = 0; vy = 0;
+      });
+      springCanvas.addEventListener('pointermove', (ev) => {
+        if (!dragging) return;
+        const rect = springCanvas.getBoundingClientRect();
+        const pt = pointerToLocal(ev);
+        px = Math.max(-rect.width * 0.42, Math.min(rect.width * 0.42, pt.x));
+        py = Math.max(-rect.height * 0.42, Math.min(rect.height * 0.42, pt.y));
+        vx = 0; vy = 0;
+      });
+      const stopDrag = () => { dragging = false; };
+      springCanvas.addEventListener('pointerup', stopDrag);
+      springCanvas.addEventListener('pointercancel', stopDrag);
+
+      function drawCoilSpring(ctx, x1, y1, x2, y2, coils, width, color) {
+        const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        const lead = Math.min(18, len * 0.15);
+        ctx.lineTo(x1 + ux * lead, y1 + uy * lead);
+        const bodyLen = Math.max(10, len - lead * 2);
+        for (let i = 0; i <= coils; i++) {
+          const dist = lead + (i / coils) * bodyLen;
+          const side = i === 0 || i === coils ? 0 : i % 2 === 0 ? -1 : 1;
+          ctx.lineTo(x1 + ux * dist + nx * side * width, y1 + uy * dist + ny * side * width);
+        }
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.2;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+
+      let lastTs = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.032, (now - lastTs) / 1000);
+        lastTs = now;
+        if (!dragging) {
+          const sub = dt / 4;
+          for (let i = 0; i < 4; i++) {
+            vx += (-k * px - c * vx) * sub;
+            vy += (-k * py - c * vy) * sub;
+            px += vx * sub;
+            py += vy * sub;
+          }
+        }
+        trail.push({ x: px, y: py });
+        if (trail.length > 42) trail.shift();
+        waveHistory.push(py);
+        if (waveHistory.length > 180) waveHistory.shift();
+        energyEl.textContent = `v=${Math.hypot(vx, vy).toFixed(0)} px/s`;
+
+        const pal = window.DocloopGuest.readThemePalette();
+        const sSize = window.DocloopGuest.fitCanvas(springCanvas);
+        sCtx.save();
+        sCtx.scale(sSize.dpr, sSize.dpr);
+        sCtx.clearRect(0, 0, sSize.width, sSize.height);
+        const cx = sSize.width / 2, cy = sSize.height / 2;
+
+        sCtx.strokeStyle = pal.borderStrong;
+        sCtx.setLineDash([4, 4]);
+        sCtx.lineWidth = 1;
+        sCtx.beginPath();
+        sCtx.moveTo(16, cy); sCtx.lineTo(sSize.width - 16, cy);
+        sCtx.moveTo(cx, 16); sCtx.lineTo(cx, sSize.height - 16);
+        sCtx.stroke();
+        sCtx.setLineDash([]);
+
+        for (let i = 1; i < trail.length; i++) {
+          const alpha = i / trail.length;
+          sCtx.beginPath();
+          sCtx.moveTo(cx + trail[i - 1].x, cy + trail[i - 1].y);
+          sCtx.lineTo(cx + trail[i].x, cy + trail[i].y);
+          sCtx.strokeStyle = pal.accent;
+          sCtx.globalAlpha = alpha * 0.45;
+          sCtx.lineWidth = 2 + alpha * 2;
+          sCtx.stroke();
+        }
+        sCtx.globalAlpha = 1;
+        sCtx.beginPath(); sCtx.arc(cx, cy, 5, 0, Math.PI * 2); sCtx.fillStyle = pal.ink; sCtx.fill();
+        drawCoilSpring(sCtx, cx, cy, cx + px, cy + py, 14, 11, pal.ink);
+        sCtx.beginPath(); sCtx.arc(cx + px, cy + py, 18, 0, Math.PI * 2);
+        sCtx.fillStyle = dragging ? pal.danger : pal.accent; sCtx.fill();
+        sCtx.lineWidth = 2.5; sCtx.strokeStyle = pal.ink; sCtx.stroke();
+        sCtx.beginPath(); sCtx.arc(cx + px - 5, cy + py - 6, 4, 0, Math.PI * 2);
+        sCtx.fillStyle = 'rgba(255,255,255,0.65)'; sCtx.fill();
+        sCtx.restore();
+
+        const wSize = window.DocloopGuest.fitCanvas(waveCanvas);
+        wCtx.save();
+        wCtx.scale(wSize.dpr, wSize.dpr);
+        wCtx.clearRect(0, 0, wSize.width, wSize.height);
+        const midY = wSize.height / 2;
+        wCtx.strokeStyle = pal.borderStrong;
+        wCtx.setLineDash([4, 4]);
+        wCtx.beginPath(); wCtx.moveTo(10, midY); wCtx.lineTo(wSize.width - 10, midY); wCtx.stroke();
+        wCtx.setLineDash([]);
+        wCtx.beginPath();
+        for (let i = 0; i < waveHistory.length; i++) {
+          const x = 10 + (i / (waveHistory.length - 1)) * (wSize.width - 20);
+          const y = midY + (waveHistory[i] / 120) * (wSize.height * 0.42);
+          if (i === 0) wCtx.moveTo(x, y); else wCtx.lineTo(x, y);
+        }
+        wCtx.strokeStyle = pal.success;
+        wCtx.lineWidth = 2.4;
+        wCtx.stroke();
+        wCtx.restore();
+
+        requestAnimationFrame(tick);
+      }
+
+      syncReadout();
+      requestAnimationFrame(tick);
+      void window.DocloopGuest?.connectGuest({ caps: ['theme', 'frame'] });
+    </script>
+  </body>
+</html>
