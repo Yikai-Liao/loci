@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearRegisteredProjectComponentsForTests,
+  createBootstrapController,
   getComponentFiber,
   marginNotesPlugin,
   mountDocloopHost,
@@ -415,11 +416,188 @@ describe('ITEM G cordis host runtime & component lifecycle', () => {
       'reference.ts',
       'code-ref.ts',
       'theme-contract.ts',
+      'theme-fonts.ts',
     ];
     for (const file of serverFiles) {
       const src = await fs.readFile(path.join(SRC_DIR, file), 'utf8');
       expect(src).not.toContain('cordis');
       expect(src).not.toContain('comlink');
     }
+  });
+
+  it('F1: leaves recommended ask option unchecked by default, allows click-to-deselect, and supports all 3 submit & copy combos', async () => {
+    const postedBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          const parsed = JSON.parse(String(init.body)) as Record<string, unknown>;
+          postedBodies.push(parsed);
+          return {
+            ok: true,
+            json: async () => ({ folded: { threads: [] } }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({ threads: [] }),
+        };
+      }),
+    );
+
+    const copiedTexts: string[] = [];
+    vi.stubGlobal('navigator', {
+      clipboard: {
+        writeText: vi.fn(async (txt: string) => {
+          copiedTexts.push(txt);
+        }),
+      },
+    });
+
+    buildTestPageDom('dev');
+    const host = await mountDocloopHost();
+    cleanups.push(() => host.dispose());
+    await flushAsync();
+
+    const askEl = document.querySelector<HTMLElement>('docloop-ask')!;
+    const radios = Array.from(askEl.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+    const note = askEl.querySelector<HTMLTextAreaElement>('textarea.docloop-ask__note')!;
+    const submitBtn = askEl.querySelector<HTMLButtonElement>('button.docloop-btn--primary')!;
+    const copyBtn = askEl.querySelectorAll<HTMLButtonElement>('button.docloop-btn')[1]!;
+    const statusMsg = askEl.querySelector<HTMLElement>('.docloop-ask__status')!;
+
+    // No default selection even though Option One is recommended (badge still shown)
+    expect(radios.some((r) => r.checked)).toBe(false);
+    expect(askEl.querySelector('.docloop-ask__rec')?.textContent).toContain('推荐');
+    expect(submitBtn.textContent).toBe('提交评论');
+
+    // Empty + unchecked -> error message, no network POST, no clipboard write
+    submitBtn.click();
+    await flushAsync();
+    expect(statusMsg.textContent).toContain('请至少选择一个选项或填写评论');
+    expect(postedBodies).toHaveLength(0);
+
+    copyBtn.click();
+    await flushAsync();
+    expect(statusMsg.textContent).toContain('请至少选择一个选项或填写评论');
+    expect(copiedTexts).toHaveLength(0);
+
+    // Click Option One -> selects it and switches button label to 提交拍板
+    radios[0].click();
+    expect(radios[0].checked).toBe(true);
+    expect(submitBtn.textContent).toBe('提交拍板');
+
+    // Second click on same radio -> deselects it and restores label to 提交评论
+    radios[0].click();
+    expect(radios[0].checked).toBe(false);
+    expect(submitBtn.textContent).toBe('提交评论');
+
+    // Combo 1: choice only
+    radios[0].click();
+    copyBtn.click();
+    submitBtn.click();
+    await flushAsync();
+
+    // Combo 2: choice + comment
+    note.value = 'With rationale';
+    copyBtn.click();
+    submitBtn.click();
+    await flushAsync();
+
+    // Combo 3: comment only (deselect first)
+    radios[0].click();
+    expect(radios[0].checked).toBe(false);
+    note.value = 'Question without picking yet';
+    copyBtn.click();
+    submitBtn.click();
+    await flushAsync();
+
+    expect(postedBodies).toEqual([
+      { doc: 'design/sample', anchor: 'q1', kind: 'answer', choice: 'Option One', text: '' },
+      { doc: 'design/sample', anchor: 'q1', kind: 'answer', choice: 'Option One', text: 'With rationale' },
+      { doc: 'design/sample', anchor: 'q1', kind: 'comment', text: 'Question without picking yet' },
+    ]);
+
+    expect(copiedTexts).toHaveLength(3);
+    expect(copiedTexts[0]).toContain('**Choice**: Option One');
+    expect(copiedTexts[0]).not.toContain('**Note**:');
+    expect(copiedTexts[1]).toContain('**Choice**: Option One');
+    expect(copiedTexts[1]).toContain('**Note**: With rationale');
+    expect(copiedTexts[2]).not.toContain('**Choice**:');
+    expect(copiedTexts[2]).toContain('**Note**: Question without picking yet');
+  });
+
+  it('F3: updates fullscreen button state, preserves measured height across fullscreen, and removes fullscreenchange listener on dispose', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ threads: [] }),
+      })),
+    );
+    buildTestPageDom('static');
+
+    let fsEl: Element | null = null;
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => fsEl,
+    });
+    cleanups.push(() => {
+      delete (document as { fullscreenElement?: unknown }).fullscreenElement;
+    });
+
+    const tracker = instrumentDomLifecycle();
+    cleanups.push(() => tracker.restore());
+    const before = tracker.snapshot();
+
+    const host = await mountDocloopHost();
+    cleanups.push(() => host.dispose());
+    await flushAsync();
+
+    const embedEl = document.querySelector<HTMLElement>('docloop-embed')!;
+    const iframe = embedEl.querySelector<HTMLIFrameElement>('iframe.docloop-embed__frame')!;
+    const expandBtn = embedEl.querySelector<HTMLButtonElement>('.docloop-embed__expand')!;
+
+    expect(expandBtn.textContent).toBe('⛶ 全屏');
+    expect(expandBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Enter fullscreen
+    fsEl = embedEl;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    expect(expandBtn.textContent).toBe('✕ 退出全屏');
+    expect(expandBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Exit fullscreen restores button state & normal height
+    fsEl = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    expect(expandBtn.textContent).toBe('⛶ 全屏');
+    expect(expandBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(Number(iframe.height)).toBe(240);
+
+    await host.dispose();
+    await flushAsync();
+    const after = tracker.snapshot();
+    expect(after.documentListeners).toBe(before.documentListeners);
+  });
+
+  it('F4: prevents duplicate initial mount when DOMContentLoaded and initial astro:page-load both fire, while remounting on soft swaps', () => {
+    let mountCount = 0;
+    const controller = createBootstrapController(() => {
+      mountCount += 1;
+    });
+    const detach = controller.attach(document);
+    cleanups.push(detach);
+
+    // Document already interactive/complete in happy-dom -> mounted once immediately
+    expect(mountCount).toBe(1);
+
+    // Initial astro:page-load without prior astro:after-swap must NOT remount
+    document.dispatchEvent(new Event('astro:page-load'));
+    expect(mountCount).toBe(1);
+
+    // Soft navigation sequence: astro:after-swap followed by astro:page-load -> remounts once
+    document.dispatchEvent(new Event('astro:after-swap'));
+    document.dispatchEvent(new Event('astro:page-load'));
+    expect(mountCount).toBe(2);
   });
 });

@@ -21,11 +21,14 @@ export const embedPlugin: Plugin<void> = {
         if (!iframe) return () => {};
 
         const minHeight = Number(embedEl.dataset.height || 0);
+        let lastMeasuredHeight = minHeight;
         const detachSandbox = ctx.sandbox.attachEmbed(iframe, {
           src: embedEl.dataset.src,
           capsAttr: embedEl.getAttribute('data-caps'),
           onResize(rawHeight: number) {
             const targetH = Math.min(2400, Math.max(minHeight, Math.ceil(rawHeight)));
+            lastMeasuredHeight = targetH;
+            if (document.fullscreenElement === embedEl) return;
             if (iframe.height !== String(targetH)) {
               iframe.style.height = `${targetH}px`;
               iframe.height = String(targetH);
@@ -41,6 +44,7 @@ export const embedPlugin: Plugin<void> = {
           expandBtn.type = 'button';
           expandBtn.className = 'docloop-btn docloop-embed__expand';
           expandBtn.textContent = ctx.page.labels.expandEmbed;
+          expandBtn.setAttribute('aria-pressed', 'false');
           expandBtn.addEventListener('click', () => {
             if (document.fullscreenElement === embedEl) {
               void document.exitFullscreen?.();
@@ -51,7 +55,23 @@ export const embedPlugin: Plugin<void> = {
           bar.appendChild(expandBtn);
         }
 
+        const syncFullscreen = () => {
+          const isFs = document.fullscreenElement === embedEl;
+          if (expandBtn) {
+            expandBtn.textContent = isFs
+              ? ctx.page.labels.exitFullscreenEmbed
+              : ctx.page.labels.expandEmbed;
+            expandBtn.setAttribute('aria-pressed', String(isFs));
+          }
+          if (!isFs && lastMeasuredHeight > 0 && iframe.height !== String(lastMeasuredHeight)) {
+            iframe.style.height = `${lastMeasuredHeight}px`;
+            iframe.height = String(lastMeasuredHeight);
+          }
+        };
+        document.addEventListener('fullscreenchange', syncFullscreen);
+
         return () => {
+          document.removeEventListener('fullscreenchange', syncFullscreen);
           detachSandbox();
           expandBtn?.remove();
           if (openLink) openLink.hidden = false;

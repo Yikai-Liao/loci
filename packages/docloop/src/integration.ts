@@ -29,6 +29,7 @@ import {
   type FeedbackStance,
 } from './feedback.js';
 import { resolveTheme, type ResolvedTheme } from './theme-contract.js';
+import { buildThemeFontsBundle, fontContentType, type ThemeFontsBundle } from './theme-fonts.js';
 import { loadVocabularySync, type DocloopVocabulary } from './vocabulary.js';
 import { resolveDocloopMode, type DocloopBuildMode } from './loaders.js';
 import { buildLlmsIndexMarkdown } from './context.js';
@@ -39,6 +40,7 @@ export interface DocloopPluginOptions {
   locale?: string;
   theme?: 'sketch' | 'plain' | (string & {});
   mode?: DocloopBuildMode;
+  transitions?: boolean;
 }
 
 export type DocloopSnapshot = Awaited<ReturnType<typeof readSnapshot>>;
@@ -295,6 +297,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
         const pkgRoot = getPackageRoot();
         const setupSiteRoot = fileURLToPath(starlightAstroConfig.root);
         const docloopMode = resolveDocloopMode(options.mode, command);
+        const transitionsEnabled = options.transitions !== false;
         process.env.DOCLOOP_RESOLVED_MODE = docloopMode;
         const resolvedTheme: ResolvedTheme = resolveTheme(setupSiteRoot, pkgRoot, options.theme);
         const initialVocabulary = loadVocabularySync(setupSiteRoot);
@@ -310,12 +313,61 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
           return kitCss ? `${tokensCss}\n${kitCss}` : tokensCss;
         };
 
+        let cachedFontsBundle: { base: string | undefined; promise: Promise<ThemeFontsBundle | null> } | null =
+          null;
+        const readFontsBundle = (base: string | undefined): Promise<ThemeFontsBundle | null> => {
+          const fontsPath = resolvedTheme.fontsPath;
+          if (!fontsPath || !fsSync.existsSync(fontsPath)) {
+            return Promise.resolve(null);
+          }
+          if (!cachedFontsBundle || cachedFontsBundle.base !== base) {
+            cachedFontsBundle = {
+              base,
+              promise: buildThemeFontsBundle(fontsPath, pkgRoot, base),
+            };
+          }
+          return cachedFontsBundle.promise;
+        };
+
+        const fontsCustomCssSpec = resolvedTheme.fontsPath
+          ? resolvedTheme.isBuiltin
+            ? `docloop/themes/${resolvedTheme.name}/fonts.css`
+            : resolvedTheme.fontsPath
+          : null;
+
         const customCss = [
-          ...resolvedTheme.customCssEntries,
+          ...resolvedTheme.customCssEntries.filter((entry) => entry !== fontsCustomCssSpec),
           ...projectStyleEntries,
           ...(config.customCss ?? []),
         ];
-        updateConfig({ customCss });
+
+        const nextHead =
+          resolvedTheme.fontsPath && fsSync.existsSync(resolvedTheme.fontsPath)
+            ? [
+                {
+                  tag: 'link' as const,
+                  attrs: {
+                    rel: 'stylesheet',
+                    href: prefixBase('/docloop/fonts.css', starlightAstroConfig.base),
+                  },
+                },
+                ...(config.head ?? []),
+              ]
+            : undefined;
+
+        const nextComponents =
+          transitionsEnabled && !config.components?.Head
+            ? {
+                ...(config.components ?? {}),
+                Head: 'docloop/components/DocloopHead.astro',
+              }
+            : undefined;
+
+        updateConfig({
+          customCss,
+          ...(nextHead ? { head: nextHead } : {}),
+          ...(nextComponents ? { components: nextComponents } : {}),
+        });
 
         addRouteMiddleware({
           entrypoint: 'docloop/route-middleware',
@@ -443,8 +495,16 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
 
               injectScript('page', "import 'docloop/client';\nimport 'virtual:docloop/components';");
 
+              if (transitionsEnabled && astroConfig.prefetch === undefined) {
+                updateAstroConfig({
+                  prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
+                });
+              }
+
               const prefixedTokensPath = prefixBase('/docloop/tokens.css', astroConfig.base);
               const prefixedGuestPath = prefixBase('/docloop/guest.js', astroConfig.base);
+              const prefixedFontsCssPath = prefixBase('/docloop/fonts.css', astroConfig.base);
+              const prefixedFontsPrefix = `${prefixBase('/docloop/fonts', astroConfig.base).replace(/\/+$/, '')}/`;
               const guestDistPath = path.join(pkgRoot, 'dist/client/guest.js');
 
               updateAstroConfig({
@@ -461,7 +521,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                         // Must run in a post-ordered Vite post-hook so it sits ahead of
                         // Astro's vite-plugin-astro-server post-hook (secFetchMiddleware).
                         // Sandboxed embeds (<iframe sandbox="allow-scripts">) have an opaque null origin,
-                        // so style/module requests carry Sec-Fetch-Site: cross-site.
+                        // so style/font/script requests carry Sec-Fetch-Site: cross-site.
                         return () => {
                           server.middlewares.stack.unshift({
                             route: '',
@@ -474,15 +534,114 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                                 return next();
                               }
                               const reqUrl = new URL(req.url ?? '/', 'http://localhost');
-                              const isTokens =
-                                reqUrl.pathname === '/docloop/tokens.css' ||
-                                reqUrl.pathname === prefixedTokensPath;
-                              const isGuest =
-                                reqUrl.pathname === '/docloop/guest.js' ||
-                                reqUrl.pathname === prefixedGuestPath;
-                              if (!isTokens && !isGuest) {
+                              const pathname = reqUrl.pathname;
+
+                              if (
+                                pathname.includes('/@fs/') &&
+                                /\.(?:woff2?|ttf|otf)$/i.test(pathname)
+                              ) {
+                                const origSetHeader = res.setHeader.bind(res);
+                                res.setHeader = ((name: string, value: number | string | readonly string[]) => {
+                                  if (name.toLowerCase() === 'cache-control') {
+                                    return origSetHeader(name, 'public, max-age=31536000, immutable');
+                                  }
+                                  return origSetHeader(name, value);
+                                }) as typeof res.setHeader;
+                                origSetHeader('Cache-Control', 'public, max-age=31536000, immutable');
                                 return next();
                               }
+
+                              const isTokens =
+                                pathname === '/docloop/tokens.css' ||
+                                pathname === prefixedTokensPath;
+                              const isGuest =
+                                pathname === '/docloop/guest.js' ||
+                                pathname === prefixedGuestPath;
+                              const isFontsCss =
+                                pathname === '/docloop/fonts.css' ||
+                                pathname === prefixedFontsCssPath;
+
+                              let fontFilename: string | null = null;
+                              if (pathname.startsWith('/docloop/fonts/')) {
+                                fontFilename = pathname.slice('/docloop/fonts/'.length);
+                              } else if (pathname.startsWith(prefixedFontsPrefix)) {
+                                fontFilename = pathname.slice(prefixedFontsPrefix.length);
+                              }
+
+                              if (fontFilename !== null) {
+                                let decodedName = fontFilename;
+                                try {
+                                  decodedName = decodeURIComponent(fontFilename);
+                                } catch {
+                                  res.statusCode = 400;
+                                  res.end('Bad font path');
+                                  return;
+                                }
+                                if (
+                                  !decodedName ||
+                                  decodedName.includes('/') ||
+                                  decodedName.includes('\\') ||
+                                  decodedName.includes('..') ||
+                                  decodedName.includes('\0')
+                                ) {
+                                  return next();
+                                }
+                                void readFontsBundle(astroConfig.base)
+                                  .then(async (bundle) => {
+                                    const absFontPath = bundle?.files.get(decodedName);
+                                    if (!absFontPath) {
+                                      return next();
+                                    }
+                                    const data = await fs.readFile(absFontPath);
+                                    res.statusCode = 200;
+                                    res.setHeader('Content-Type', fontContentType(decodedName));
+                                    res.setHeader(
+                                      'Cache-Control',
+                                      'public, max-age=31536000, immutable',
+                                    );
+                                    res.setHeader('Access-Control-Allow-Origin', '*');
+                                    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+                                    if (req.method === 'HEAD') {
+                                      res.end();
+                                      return;
+                                    }
+                                    res.end(data);
+                                  })
+                                  .catch((err) => {
+                                    res.statusCode = 500;
+                                    res.end(String(err));
+                                  });
+                                return;
+                              }
+
+                              if (!isTokens && !isGuest && !isFontsCss) {
+                                return next();
+                              }
+
+                              if (isFontsCss) {
+                                void readFontsBundle(astroConfig.base)
+                                  .then((bundle) => {
+                                    if (!bundle) {
+                                      return next();
+                                    }
+                                    res.statusCode = 200;
+                                    res.setHeader('Content-Type', 'text/css; charset=utf-8');
+                                    res.setHeader('Cache-Control', 'public, max-age=3600');
+                                    res.setHeader('Access-Control-Allow-Origin', '*');
+                                    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+                                    if (req.method === 'HEAD') {
+                                      res.end();
+                                      return;
+                                    }
+                                    res.end(bundle.css);
+                                  })
+                                  .catch((err) => {
+                                    res.statusCode = 500;
+                                    res.end(String(err));
+                                  });
+                                return;
+                              }
+
                               const readAsset = isTokens
                                 ? readEmbedTokensCss()
                                 : fs.readFile(guestDistPath, 'utf8');
@@ -776,6 +935,19 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                 const outGuestPath = path.join(outDir, 'docloop/guest.js');
                 await fs.mkdir(path.dirname(outGuestPath), { recursive: true });
                 await fs.copyFile(guestDistPath, outGuestPath);
+              }
+
+              const fontsBundle = await readFontsBundle(cachedBaseUrl);
+              if (fontsBundle) {
+                const outFontsCssPath = path.join(outDir, 'docloop/fonts.css');
+                const outFontsDir = path.join(outDir, 'docloop/fonts');
+                await fs.mkdir(outFontsDir, { recursive: true });
+                await fs.writeFile(outFontsCssPath, fontsBundle.css, 'utf8');
+                await Promise.all(
+                  [...fontsBundle.files.entries()].map(([filename, absFontPath]) =>
+                    fs.copyFile(absFontPath, path.join(outFontsDir, filename)),
+                  ),
+                );
               }
 
               const project = await loadProject(setupSiteRoot);

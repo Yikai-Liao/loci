@@ -555,6 +555,12 @@ docloop-mermaid.docloop-mermaid {
   border-left-style: dashed;
 }
 
+docloop-embed.docloop-embed:fullscreen {
+  background-color: var(--dl-paper);
+  background-image: radial-gradient(var(--dl-dot) 1.1px, transparent 1.1px);
+  background-size: 22px 22px;
+}
+
 .docloop-desk-ask-link {
   border-style: dashed;
 }

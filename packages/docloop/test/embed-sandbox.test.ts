@@ -72,6 +72,8 @@ function cleanChildEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
 async function verifySandboxEmbed(page: Page, baseUrl: string, expectDevCors: boolean) {
   const tokenResponses: Array<{ status: number; acao: string | null }> = [];
   const guestResponses: Array<{ status: number; acao: string | null }> = [];
+  const fontsCssResponses: Array<{ status: number; acao: string | null; cacheControl: string | null }> = [];
+  const fontFileResponses: Array<{ status: number; acao: string | null; cacheControl: string | null }> = [];
   const consoleErrors: string[] = [];
 
   const onResponse = (res: { url(): string; status(): number; headers(): Record<string, string> }) => {
@@ -85,6 +87,20 @@ async function verifySandboxEmbed(page: Page, baseUrl: string, expectDevCors: bo
       guestResponses.push({
         status: res.status(),
         acao: res.headers()['access-control-allow-origin'] ?? null,
+      });
+    }
+    if (res.url().includes('/docloop/fonts.css')) {
+      fontsCssResponses.push({
+        status: res.status(),
+        acao: res.headers()['access-control-allow-origin'] ?? null,
+        cacheControl: res.headers()['cache-control'] ?? null,
+      });
+    }
+    if (res.url().includes('/docloop/fonts/')) {
+      fontFileResponses.push({
+        status: res.status(),
+        acao: res.headers()['access-control-allow-origin'] ?? null,
+        cacheControl: res.headers()['cache-control'] ?? null,
       });
     }
   };
@@ -119,11 +135,19 @@ async function verifySandboxEmbed(page: Page, baseUrl: string, expectDevCors: bo
 
     expect(tokenResponses.length).toBeGreaterThan(0);
     expect(guestResponses.length).toBeGreaterThan(0);
+    expect(fontsCssResponses.length).toBeGreaterThan(0);
+    expect(fontFileResponses.length).toBeGreaterThan(0);
     for (const r of tokenResponses) expect(r.status).toBe(200);
     for (const r of guestResponses) expect(r.status).toBe(200);
+    for (const r of fontsCssResponses) expect(r.status).toBe(200);
+    for (const r of fontFileResponses) expect(r.status).toBe(200);
     if (expectDevCors) {
       expect(tokenResponses.some((r) => r.acao === '*')).toBe(true);
       expect(guestResponses.some((r) => r.acao === '*')).toBe(true);
+      expect(fontsCssResponses.some((r) => r.acao === '*')).toBe(true);
+      expect(fontFileResponses.some((r) => r.acao === '*' && (r.cacheControl ?? '').includes('immutable'))).toBe(
+        true,
+      );
     }
 
     const lightStyles = await frame.evaluate(() => {
@@ -139,6 +163,8 @@ async function verifySandboxEmbed(page: Page, baseUrl: string, expectDevCors: bo
     expect(lightStyles.origin).toBe('null');
     expect(lightStyles.themeAttr).toBe('light');
     expect(lightStyles.fontFamily).toContain('LXGW WenKai Screen');
+    expect(lightStyles.fontFamily).not.toContain('Kaiti');
+    expect(lightStyles.fontFamily).not.toContain('cursive');
     expect(lightStyles.dlPaper.length).toBeGreaterThan(0);
 
     // Rename heading: line-anchored comments go orphaned, heading-anchored ones remain attached
@@ -260,6 +286,68 @@ async function verifySandboxEmbed(page: Page, baseUrl: string, expectDevCors: bo
     expect(
       consoleErrors.some((msg) => msg.includes('Refused undeclared sandbox capability "frame"') || msg.includes('Sandbox capability "frame" was refused')),
     ).toBe(true);
+
+    // F3: Reset embed height first so pre-fullscreen height < viewport height, then verify
+    // fullscreen fills viewport with theme paper bg (no black void) and restores exact height on exit
+    await frame.locator('#btn-reset').click();
+    await page.waitForFunction(
+      (maxH) => {
+        const ifr = document.querySelector<HTMLIFrameElement>('iframe.docloop-embed__frame');
+        return Boolean(ifr && Number(ifr.height) < maxH);
+      },
+      expandedIframeH,
+      { timeout: 5000 },
+    );
+    const preFsMetrics = await page
+      .locator('docloop-embed iframe.docloop-embed__frame')
+      .first()
+      .evaluate((el) => ({
+        height: Number((el as HTMLIFrameElement).height),
+        width: el.getBoundingClientRect().width,
+      }));
+    const fsBtn = page.locator('docloop-embed .docloop-embed__expand').first();
+    await fsBtn.click();
+    await page.waitForFunction(() => Boolean(document.fullscreenElement), null, { timeout: 5000 });
+    await page.waitForTimeout(150);
+
+    const fsMetrics = await page.evaluate(() => {
+      const embed = document.fullscreenElement as HTMLElement | null;
+      const ifr = embed?.querySelector<HTMLIFrameElement>('iframe.docloop-embed__frame') ?? null;
+      const btn = embed?.querySelector<HTMLButtonElement>('.docloop-embed__expand') ?? null;
+      if (!embed || !ifr || !btn) return null;
+      const cs = getComputedStyle(embed);
+      const embedRect = embed.getBoundingClientRect();
+      const frameRect = ifr.getBoundingClientRect();
+      return {
+        viewportHeight: window.innerHeight,
+        bgColor: cs.backgroundColor,
+        embedHeight: embedRect.height,
+        embedBottom: embedRect.bottom,
+        frameRectWidth: frameRect.width,
+        frameRectHeight: frameRect.height,
+        frameBottom: frameRect.bottom,
+        btnText: btn.textContent ?? '',
+        ariaPressed: btn.getAttribute('aria-pressed'),
+      };
+    });
+    expect(fsMetrics).not.toBeNull();
+    expect(fsMetrics!.bgColor).not.toBe('rgb(0, 0, 0)');
+    expect(fsMetrics!.bgColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(fsMetrics!.embedHeight).toBeGreaterThanOrEqual(fsMetrics!.viewportHeight - 2);
+    expect(fsMetrics!.frameRectWidth).toBeGreaterThan(preFsMetrics.width);
+    expect(Math.abs(fsMetrics!.embedBottom - fsMetrics!.frameBottom)).toBeLessThanOrEqual(24);
+    expect(fsMetrics!.btnText).toContain('退出全屏');
+    expect(fsMetrics!.ariaPressed).toBe('true');
+
+    await fsBtn.click();
+    await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 });
+    await page.waitForTimeout(150);
+    const postFsHeight = await page
+      .locator('docloop-embed iframe.docloop-embed__frame')
+      .first()
+      .evaluate((el) => Number((el as HTMLIFrameElement).height));
+    expect(postFsHeight).toBe(preFsMetrics.height);
+    expect(await fsBtn.textContent()).toContain('全屏');
   } finally {
     page.off('response', onResponse);
     page.off('console', onConsole);
@@ -314,6 +402,131 @@ async function verifyTimelineAndLazyLoading(ctx: Awaited<ReturnType<Browser['new
   const tlDarkTheme = await pRetro.locator('docloop-x-timeline').getAttribute('data-theme');
   expect(tlDarkTheme).toBe('dark');
   await pRetro.close();
+}
+
+async function verifyViewTransitionsAndShell(
+  ctx: Awaited<ReturnType<Browser['newContext']>>,
+  baseUrl: string,
+) {
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(`${baseUrl}/guides/quickstart/`, { waitUntil: 'networkidle' });
+
+  // Switch theme to light so we verify theme survives View Transitions across pages
+  await page.evaluate(() => {
+    const sel = document.querySelector<HTMLSelectElement>('starlight-theme-select select');
+    if (sel) {
+      sel.value = 'light';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    (window as unknown as { __vtProbe?: string }).__vtProbe = 'alive';
+    // Ensure sidebar groups are expanded so .sidebar-pane genuinely overflows at 420px height
+    document.querySelectorAll<HTMLDetailsElement>('.sidebar-pane details').forEach((d) => {
+      d.open = true;
+    });
+  });
+  await page.waitForTimeout(100);
+
+  const beforeScroll = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>('.sidebar-pane');
+    if (!pane) return { hasPane: false, maxScroll: 0, scrollTop: 0 };
+    pane.scrollTop = Math.min(120, Math.max(0, pane.scrollHeight - pane.clientHeight));
+    return {
+      hasPane: true,
+      maxScroll: pane.scrollHeight - pane.clientHeight,
+      scrollTop: pane.scrollTop,
+    };
+  });
+  expect(beforeScroll.hasPane).toBe(true);
+  expect(beforeScroll.maxScroll).toBeGreaterThan(20);
+  expect(beforeScroll.scrollTop).toBeGreaterThan(10);
+
+  const retroLink = page.locator('.sidebar-pane a[href="/guides/v0-1-retro/"]').first();
+  await retroLink.scrollIntoViewIfNeeded();
+  const scrolledBeforeClick = await page.evaluate(
+    () => document.querySelector<HTMLElement>('.sidebar-pane')?.scrollTop ?? 0,
+  );
+  await retroLink.click();
+
+  await page.waitForURL('**/guides/v0-1-retro/', { timeout: 10000 });
+  await page.locator('docloop-x-timeline[data-upgraded="true"]').waitFor({ state: 'visible' });
+  await page.waitForTimeout(200);
+
+  const afterNav = await page.evaluate(() => {
+    const headingsWithDupTriggers = Array.from(
+      document.querySelectorAll('.sl-heading-wrapper'),
+    ).filter((w) => w.querySelectorAll('.docloop-anchor-trigger').length > 1).length;
+    return {
+      vtProbe: (window as unknown as { __vtProbe?: string }).__vtProbe ?? null,
+      theme: document.documentElement.dataset.theme ?? null,
+      sidebarScroll: document.querySelector<HTMLElement>('.sidebar-pane')?.scrollTop ?? 0,
+      drawersCount: document.querySelectorAll('.docloop-panel-drawer').length,
+      headingsWithDupTriggers,
+      timelineTheme: document.querySelector('docloop-x-timeline')?.getAttribute('data-theme') ?? null,
+      hasToc: Boolean(document.querySelector('starlight-toc, .right-sidebar')),
+      fontLoadedCount: Array.from(document.fonts).filter(
+        (f) => f.family.includes('LXGW WenKai Screen') && f.status === 'loaded',
+      ).length,
+    };
+  });
+
+  // Soft transition preserved JS window state & theme & sidebar scroll & single Cordis mount
+  expect(afterNav.vtProbe).toBe('alive');
+  expect(afterNav.theme).toBe('light');
+  expect(afterNav.timelineTheme).toBe('light');
+  expect(Math.abs(afterNav.sidebarScroll - scrolledBeforeClick)).toBeLessThanOrEqual(16);
+  expect(afterNav.drawersCount).toBe(0); // v0-1-retro is stable (no draft .sl-banner)
+  expect(afterNav.headingsWithDupTriggers).toBe(0);
+  expect(afterNav.hasToc).toBe(true);
+  expect(afterNav.fontLoadedCount).toBeGreaterThan(0);
+
+  // Verify Starlight search button still opens Pagefind modal after soft navigation
+  const openSearchBtn = page.locator('site-search button[data-open-modal]').first();
+  expect(await openSearchBtn.isDisabled()).toBe(false);
+  await openSearchBtn.click();
+  await page.locator('site-search dialog[open]').waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+
+  // Verify theme switcher still works cleanly after soft navigation
+  await page.evaluate(() => {
+    const sel = document.querySelector<HTMLSelectElement>('starlight-theme-select select');
+    if (sel) {
+      sel.value = 'dark';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+  expect(await page.locator('docloop-x-timeline').getAttribute('data-theme')).toBe('dark');
+
+  // Soft-navigate onward to a draft page with drawer + ask + embed and verify Cordis remounts once
+  const draftLink = page.locator('.sidebar-pane a[href="/design/feedback/v0-2-pr-sync/"]').first();
+  await draftLink.scrollIntoViewIfNeeded();
+  await draftLink.click();
+  await page.waitForURL('**/design/feedback/v0-2-pr-sync/', { timeout: 10000 });
+  await page.locator('.docloop-panel-drawer').waitFor({ state: 'attached' });
+  await page.locator('docloop-ask .docloop-ask__controls').waitFor({ state: 'visible' });
+  await page.waitForFunction(
+    () => {
+      const ifr = document.querySelector<HTMLIFrameElement>('iframe.docloop-embed__frame');
+      return Boolean(ifr && Number(ifr.height) > 0);
+    },
+    null,
+    { timeout: 10000 },
+  );
+  const draftAfterSoftNav = await page.evaluate(() => ({
+    vtProbe: (window as unknown as { __vtProbe?: string }).__vtProbe ?? null,
+    theme: document.documentElement.dataset.theme ?? null,
+    drawersCount: document.querySelectorAll('.docloop-panel-drawer').length,
+    askControlsCount: document.querySelectorAll('docloop-ask .docloop-ask__controls').length,
+  }));
+  expect(draftAfterSoftNav.vtProbe).toBe('alive');
+  expect(draftAfterSoftNav.theme).toBe('dark');
+  expect(draftAfterSoftNav.drawersCount).toBe(1);
+  expect(draftAfterSoftNav.askControlsCount).toBeGreaterThanOrEqual(1);
+
+  await page.close();
 }
 
 describe('embed sandboxed iframe styling, guest.js Comlink bridge & Cordis component e2e', () => {
@@ -376,7 +589,40 @@ describe('embed sandboxed iframe styling, guest.js Comlink bridge & Cordis compo
       expect(commentRes.status()).toBe(201);
       await devPage.locator('.docloop-thread__stance', { hasText: '要证据' }).first().waitFor({ state: 'visible' });
 
-      const askSubmit = devPage.locator('docloop-ask button.docloop-btn--primary').first();
+      // F1: Verify ask options start unchecked, allow click-to-deselect, and submit comment-only & answer
+      const askBox = devPage.locator('docloop-ask').first();
+      const firstRadio = askBox.locator('input[type="radio"]').first();
+      const firstOptionLabel = askBox.locator('.docloop-ask__option').first();
+      const askNote = askBox.locator('textarea.docloop-ask__note');
+      const askSubmit = askBox.locator('button.docloop-btn--primary');
+
+      expect(await firstRadio.isChecked()).toBe(false);
+      expect(await askSubmit.textContent()).toContain('提交评论');
+
+      // Empty + unchecked shows validation error and does not POST
+      await askSubmit.click();
+      const emptyStatusText = await askBox.locator('.docloop-ask__status').textContent();
+      expect(emptyStatusText).toContain('请至少选择一个选项或填写评论');
+
+      // Comment-only without selecting any option
+      await askNote.fill('先记录一条暂未拍板的疑问');
+      const commentOnlyPost = devPage.waitForResponse(
+        (r) => r.url().includes('/__docloop/feedback') && r.request().method() === 'POST',
+      );
+      await askSubmit.click();
+      const commentOnlyRes = await commentOnlyPost;
+      expect(commentOnlyRes.status()).toBe(201);
+
+      // Select option then click again to deselect, then re-select and submit answer
+      await firstOptionLabel.click();
+      expect(await firstRadio.isChecked()).toBe(true);
+      expect(await askSubmit.textContent()).toContain('提交拍板');
+      await firstOptionLabel.click();
+      expect(await firstRadio.isChecked()).toBe(false);
+      expect(await askSubmit.textContent()).toContain('提交评论');
+
+      await firstOptionLabel.click();
+      expect(await firstRadio.isChecked()).toBe(true);
       const askPost = devPage.waitForResponse(
         (r) => r.url().includes('/__docloop/feedback') && r.request().method() === 'POST',
       );
@@ -438,6 +684,7 @@ describe('embed sandboxed iframe styling, guest.js Comlink bridge & Cordis compo
       const previewPage = await ctx.newPage();
       await verifySandboxEmbed(previewPage, previewBase, false);
       await verifyTimelineAndLazyLoading(ctx, previewBase);
+      await verifyViewTransitionsAndShell(ctx, previewBase);
       await previewPage.close();
 
       // Verify JS-disabled progressive fallback on timeline

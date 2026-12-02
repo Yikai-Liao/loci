@@ -42,9 +42,11 @@ export function buildLabels(isEn: boolean) {
         copyFailed: 'Clipboard unavailable — copy manually below:',
         cancel: 'Cancel',
         submitAnswer: 'Submit Decision',
+        submitAskComment: 'Submit Comment',
         recommended: '★ Recommended',
-        askPlaceholder: 'Jot down your rationale on the scratchpad…',
+        askPlaceholder: 'Write a rationale or comment (optional if an option is chosen)…',
         chooseFirst: 'Select an option first.',
+        chooseOrComment: 'Select an option or write a comment first.',
         enterComment: 'Please pick a stance or write feedback text first.',
         stances: [
           { value: 'agree' as const, label: 'Agree' },
@@ -66,6 +68,7 @@ export function buildLabels(isEn: boolean) {
         askCopyHint: 'Paste into PR comment or Agent chat',
         sourceToggle: 'Source',
         expandEmbed: '⛶ Fullscreen',
+        exitFullscreenEmbed: '✕ Exit fullscreen',
       }
     : {
         commentBtn: '✎ 贴便利贴',
@@ -78,9 +81,11 @@ export function buildLabels(isEn: boolean) {
         copyFailed: '剪贴板写入被拦截，请手动全选复制以下内容：',
         cancel: '取消',
         submitAnswer: '提交拍板',
+        submitAskComment: '提交评论',
         recommended: '★ 推荐',
-        askPlaceholder: '在草稿本写下你的想法（可选）…',
+        askPlaceholder: '填写评论或补充理由（若已选方案可留空）…',
         chooseFirst: '请先选择一个方案。',
+        chooseOrComment: '请至少选择一个选项或填写评论。',
         enterComment: '请至少选择一个快捷立场或填写批注内容。',
         stances: [
           { value: 'agree' as const, label: '同意' },
@@ -102,6 +107,7 @@ export function buildLabels(isEn: boolean) {
         askCopyHint: '复制后粘贴至 PR 评论或 Agent 对话',
         sourceToggle: '源码',
         expandEmbed: '⛶ 全屏',
+        exitFullscreenEmbed: '✕ 退出全屏',
       };
 }
 

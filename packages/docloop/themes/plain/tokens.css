@@ -3,7 +3,7 @@
   --dl-font-hand: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
   --dl-font-serif: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
   --dl-font-sans: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
-  --dl-font-mono: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --dl-font-mono: var(--sl-font-mono, ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace);
 
   --dl-paper: var(--sl-color-bg, #ffffff);
   --dl-dot: transparent;
@@ -74,7 +74,7 @@
     --dl-font-hand: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
     --dl-font-serif: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
     --dl-font-sans: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
-    --dl-font-mono: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    --dl-font-mono: var(--sl-font-mono, ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace);
 
     --dl-paper: var(--sl-color-bg, #18181b);
     --dl-dot: transparent;
@@ -145,7 +145,7 @@
   --dl-font-hand: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
   --dl-font-serif: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
   --dl-font-sans: var(--sl-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
-  --dl-font-mono: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --dl-font-mono: var(--sl-font-mono, ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace);
 
   --dl-paper: var(--sl-color-bg, #18181b);
   --dl-dot: transparent;

@@ -492,6 +492,32 @@ docloop-embed.docloop-embed {
   background: transparent;
 }
 
+docloop-embed.docloop-embed:fullscreen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 1rem 1.25rem;
+  background: var(--dl-paper);
+  color: var(--dl-ink);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+docloop-embed.docloop-embed:fullscreen::backdrop {
+  background: var(--dl-paper);
+}
+
+docloop-embed.docloop-embed:fullscreen .docloop-embed__bar {
+  flex: 0 0 auto;
+}
+
+docloop-embed.docloop-embed:fullscreen .docloop-embed__frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100% !important;
+}
+
 /* 7. Files */
 .docloop-files {
   border: 0;
@@ -1429,6 +1455,13 @@ body:has(.docloop-panel-drawer:not([hidden])) .sl-markdown-content > .docloop-th
   }
 }
 
+/* Light crossfade for View Transitions navigation */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 120ms;
+  animation-timing-function: ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -1443,5 +1476,9 @@ body:has(.docloop-panel-drawer:not([hidden])) .sl-markdown-content > .docloop-th
   .docloop-thread,
   .docloop-decision__stamp {
     transform: none !important;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
   }
 }

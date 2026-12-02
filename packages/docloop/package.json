@@ -39,12 +39,14 @@
     "./styles/base.css": "./src/styles/base.css",
     "./styles/kit.css": "./src/styles/kit.css",
     "./themes/*": "./themes/*",
-    "./pages/docloop.astro": "./src/pages/docloop.astro"
+    "./pages/docloop.astro": "./src/pages/docloop.astro",
+    "./components/DocloopHead.astro": "./src/components/DocloopHead.astro"
   },
   "files": [
     "dist",
     "src/styles",
     "src/pages",
+    "src/components",
     "themes",
     "skill",
     "templates"

@@ -58,7 +58,7 @@ description: >-
 当静态文字或 Mermaid 难以说清复杂界面原型、状态流转或交互细节时，可在站点 `public/embeds/<doc-id>/` 下生成独立 HTML 页面并用 `::embed` 嵌入：
 
 - **必须提供文字摘要**：`::embed[概括画布内容与结论的纯文本]{src="/embeds/<doc-id>/name.html" height=420}`；Agent 与无 JS 阅读器依赖这段文字理解画布，缺失摘要会被 `docloop check` 报错拦截。
-- **继承站点白板工具类与 `/docloop/guest.js` 沙盒通信（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/tokens.css" />`，可直接给 `<body>` 加 `dl-paper`，并复用 `.dl-box`、`.dl-sticky`、`.dl-mark`、`.dl-btn`、`.dl-pen-blue` / `.dl-pen-red` / `.dl-pen-green` 工具类与 `var(--dl-paper)` / `var(--dl-ink)` token。需要明暗主题同步或动态自适应高度时，引入 `/docloop/guest.js` 并声明 `caps="theme,frame"`（仅引入 `/docloop/tokens.css` 而不加载 `guest.js` 的画布也可正常工作）：
+- **继承站点白板工具类与 `/docloop/guest.js` 沙盒通信（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/fonts.css" />` 与 `<link rel="stylesheet" href="/docloop/tokens.css" />`，可直接给 `<body>` 加 `dl-paper`，并复用 `.dl-box`、`.dl-sticky`、`.dl-mark`、`.dl-btn`、`.dl-pen-blue` / `.dl-pen-red` / `.dl-pen-green` 工具类与 `var(--dl-paper)` / `var(--dl-ink)` token。需要明暗主题同步或动态自适应高度时，引入 `/docloop/guest.js` 并声明 `caps="theme,frame"`（仅引入 `/docloop/tokens.css` 而不加载 `guest.js` 的画布也可正常工作）：
   ```html
   <script src="/docloop/guest.js"></script>
   <script>

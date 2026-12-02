@@ -1,9 +1,9 @@
 /* docloop built-in theme: sketch ("手绘白板 / Sketchnote") — custom properties only, no @import */
 :root {
-  --dl-font-hand: 'LXGW WenKai Screen', 'Kaiti SC', 'STKaiti', 'KaiTi', cursive, sans-serif;
+  --dl-font-hand: 'LXGW WenKai Screen', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --dl-font-serif: var(--dl-font-hand);
   --dl-font-sans: var(--dl-font-hand);
-  --dl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --dl-font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 
   --dl-paper: #fcfbf7;
   --dl-dot: rgba(45, 58, 75, 0.14);
@@ -102,10 +102,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --dl-font-hand: 'LXGW WenKai Screen', 'Kaiti SC', 'STKaiti', 'KaiTi', cursive, sans-serif;
+    --dl-font-hand: 'LXGW WenKai Screen', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
     --dl-font-serif: var(--dl-font-hand);
     --dl-font-sans: var(--dl-font-hand);
-    --dl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --dl-font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 
     --dl-paper: #1f2428;
     --dl-dot: rgba(231, 229, 224, 0.11);
@@ -173,10 +173,10 @@
 }
 
 :root[data-theme='dark'] {
-  --dl-font-hand: 'LXGW WenKai Screen', 'Kaiti SC', 'STKaiti', 'KaiTi', cursive, sans-serif;
+  --dl-font-hand: 'LXGW WenKai Screen', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --dl-font-serif: var(--dl-font-hand);
   --dl-font-sans: var(--dl-font-hand);
-  --dl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --dl-font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 
   --dl-paper: #1f2428;
   --dl-dot: rgba(231, 229, 224, 0.11);

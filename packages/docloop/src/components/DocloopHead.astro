@@ -1,0 +1,50 @@
+---
+import StarlightHead from '@astrojs/starlight/components/Head.astro';
+import { ClientRouter } from 'astro:transitions';
+---
+
+<StarlightHead />
+<ClientRouter />
+<script is:inline>
+  (() => {
+    if (window.__docloopTransitionStateInstalled) return;
+    window.__docloopTransitionStateInstalled = true;
+    let savedSidebarScroll = 0;
+
+    document.addEventListener('astro:before-swap', (event) => {
+      const currentTheme = document.documentElement.getAttribute('data-theme');
+      const nextRoot = event.newDocument && event.newDocument.documentElement;
+      if (nextRoot) {
+        if (currentTheme) nextRoot.setAttribute('data-theme', currentTheme);
+        else nextRoot.removeAttribute('data-theme');
+      }
+      const sidebar = document.querySelector('#starlight__sidebar .sidebar-pane, .sidebar-pane');
+      savedSidebarScroll = sidebar ? sidebar.scrollTop : 0;
+      const nextSidebar =
+        nextRoot && nextRoot.querySelector('#starlight__sidebar .sidebar-pane, .sidebar-pane');
+      if (sidebar && nextSidebar) {
+        const openByLabel = new Map();
+        sidebar.querySelectorAll('details').forEach((d) => {
+          const summary = d.querySelector('summary');
+          const key = summary ? summary.textContent.trim() : '';
+          if (key) openByLabel.set(key, d.open);
+        });
+        nextSidebar.querySelectorAll('details').forEach((d) => {
+          if (d.querySelector('[aria-current="page"]')) return;
+          const summary = d.querySelector('summary');
+          const key = summary ? summary.textContent.trim() : '';
+          if (key && openByLabel.has(key)) {
+            d.open = Boolean(openByLabel.get(key));
+          }
+        });
+      }
+    });
+
+    document.addEventListener('astro:after-swap', () => {
+      const sidebar = document.querySelector('#starlight__sidebar .sidebar-pane, .sidebar-pane');
+      if (sidebar && savedSidebarScroll > 0) {
+        sidebar.scrollTop = savedSidebarScroll;
+      }
+    });
+  })();
+</script>

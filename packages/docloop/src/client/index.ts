@@ -98,15 +98,54 @@ export function mountDocloopHost(config: PageServiceConfig = {}): Promise<Mounte
   return task;
 }
 
-function scheduleBootstrap(): void {
-  void mountDocloopHost();
+export interface BootstrapController {
+  mountInitialOnce: () => void;
+  attach: (doc?: Document) => () => void;
+}
+
+export function createBootstrapController(
+  mountFn: () => unknown = () => mountDocloopHost(),
+): BootstrapController {
+  let initialMounted = false;
+  let awaitingSwapPageLoad = false;
+
+  const mountInitialOnce = () => {
+    if (initialMounted) return;
+    initialMounted = true;
+    void mountFn();
+  };
+
+  const attach = (doc: Document = document) => {
+    const onAfterSwap = () => {
+      awaitingSwapPageLoad = true;
+    };
+    const onPageLoad = () => {
+      if (awaitingSwapPageLoad) {
+        awaitingSwapPageLoad = false;
+        void mountFn();
+      } else if (!initialMounted) {
+        mountInitialOnce();
+      }
+    };
+
+    if (doc.readyState === 'loading') {
+      doc.addEventListener('DOMContentLoaded', mountInitialOnce);
+    } else {
+      mountInitialOnce();
+    }
+    doc.addEventListener('astro:after-swap', onAfterSwap);
+    doc.addEventListener('astro:page-load', onPageLoad);
+
+    return () => {
+      doc.removeEventListener('DOMContentLoaded', mountInitialOnce);
+      doc.removeEventListener('astro:after-swap', onAfterSwap);
+      doc.removeEventListener('astro:page-load', onPageLoad);
+    };
+  };
+
+  return { mountInitialOnce, attach };
 }
 
 if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', scheduleBootstrap);
-  } else {
-    scheduleBootstrap();
-  }
-  document.addEventListener('astro:page-load', scheduleBootstrap);
+  createBootstrapController().attach(document);
 }

@@ -332,7 +332,7 @@ export default {
 
 ### 沙盒演示契约（`/docloop/guest.js` 与 `caps`）
 
-`::embed` iframe 始终保持 `sandbox="allow-scripts"`（不授予 `allow-same-origin`）。除引入 `/docloop/tokens.css` 继承白板/暗色变量外，可在 `<head>` 或正文末尾用 `<script src="/docloop/guest.js"></script>` 引入 Guest SDK（不走 CORS 限制，适用于 `astro preview` 与任何静态托管）：
+`::embed` iframe 始终保持 `sandbox="allow-scripts"`（不授予 `allow-same-origin`）。除引入 `/docloop/fonts.css` 与 `/docloop/tokens.css` 继承站点字体与白板/暗色变量外，可在 `<head>` 或正文末尾用 `<script src="/docloop/guest.js"></script>` 引入 Guest SDK（不走 CORS 限制，适用于 `astro preview` 与任何静态托管）：
 
 1. Guest 调用 `window.DocloopGuest.connectGuest({ caps: ['theme', 'frame'] })` 后向父窗口发送一次 `{ type: 'docloop:hello', caps }`；
 2. Host `sandbox` 服务校验指令上的 `caps="..."` 白名单（默认 `theme,frame`），创建 `MessageChannel` 并移交 `port2`，通过 `Comlink` 仅暴露被批准的能力对象（未声明的能力直接缺省并打印错误日志）；

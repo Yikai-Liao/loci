@@ -52,7 +52,27 @@ export const askPlugin: Plugin<void> = {
         radioGroup.setAttribute('role', 'radiogroup');
 
         const groupName = `docloop-ask-${askId}`;
-        options.forEach((opt, idx) => {
+        let currentSelected: HTMLInputElement | null = null;
+        let newlySelectedInGesture: HTMLInputElement | null = null;
+        let submitBtn: HTMLButtonElement | null = null;
+
+        const note = document.createElement('textarea');
+        note.className = 'docloop-ask__note';
+        note.placeholder = labels.askPlaceholder;
+
+        const actions = document.createElement('div');
+        actions.className = 'docloop-ask__actions';
+
+        const statusMsg = document.createElement('span');
+        statusMsg.className = 'docloop-ask__status';
+
+        const syncSubmitLabel = () => {
+          if (!submitBtn) return;
+          const hasChoice = Boolean(radioGroup.querySelector('input[type="radio"]:checked'));
+          submitBtn.textContent = hasChoice ? labels.submitAnswer : labels.submitAskComment;
+        };
+
+        options.forEach((opt) => {
           const labelEl = document.createElement('label');
           labelEl.className = 'docloop-ask__option';
 
@@ -60,7 +80,37 @@ export const askPlugin: Plugin<void> = {
           input.type = 'radio';
           input.name = groupName;
           input.value = opt.value;
-          if (opt.recommended && idx === 0) input.checked = true;
+
+          input.addEventListener('change', () => {
+            if (input.checked && currentSelected !== input) {
+              newlySelectedInGesture = input;
+              currentSelected = input;
+              queueMicrotask(() => {
+                if (newlySelectedInGesture === input) {
+                  newlySelectedInGesture = null;
+                }
+              });
+            }
+            statusMsg.textContent = '';
+            syncSubmitLabel();
+          });
+
+          input.addEventListener('click', () => {
+            if (newlySelectedInGesture === input) {
+              newlySelectedInGesture = null;
+              return;
+            }
+            if (currentSelected === input) {
+              input.checked = false;
+              currentSelected = null;
+              statusMsg.textContent = '';
+              syncSubmitLabel();
+            } else if (input.checked) {
+              currentSelected = input;
+              statusMsg.textContent = '';
+              syncSubmitLabel();
+            }
+          });
 
           const textSpan = document.createElement('span');
           textSpan.className = 'docloop-ask__option-content';
@@ -76,41 +126,45 @@ export const askPlugin: Plugin<void> = {
           radioGroup.appendChild(labelEl);
         });
 
-        const note = document.createElement('textarea');
-        note.className = 'docloop-ask__note';
-        note.placeholder = labels.askPlaceholder;
-
-        const actions = document.createElement('div');
-        actions.className = 'docloop-ask__actions';
-
-        const statusMsg = document.createElement('span');
-        statusMsg.className = 'docloop-ask__status';
+        note.addEventListener('input', () => {
+          if (statusMsg.textContent) statusMsg.textContent = '';
+        });
 
         if (ctx.page.mode === 'dev' && ctx.page.docId) {
-          const submitBtn = document.createElement('button');
+          submitBtn = document.createElement('button');
           submitBtn.type = 'button';
           submitBtn.className = 'docloop-btn docloop-btn--primary';
-          submitBtn.textContent = labels.submitAnswer;
+          syncSubmitLabel();
           submitBtn.addEventListener('click', async () => {
             const selected = radioGroup.querySelector<HTMLInputElement>('input[type="radio"]:checked');
-            if (!selected) {
-              statusMsg.textContent = labels.chooseFirst;
+            const trimmedText = note.value.trim();
+            if (!selected && !trimmedText) {
+              statusMsg.textContent = labels.chooseOrComment;
               return;
             }
-            submitBtn.disabled = true;
+            submitBtn!.disabled = true;
             try {
-              await ctx.feedback.submit({
-                anchor: askId,
-                kind: 'answer',
-                choice: selected.value,
-                text: note.value.trim(),
-              });
+              if (selected) {
+                await ctx.feedback.submit({
+                  anchor: askId,
+                  kind: 'answer',
+                  choice: selected.value,
+                  text: trimmedText,
+                });
+              } else {
+                await ctx.feedback.submit({
+                  anchor: askId,
+                  kind: 'comment',
+                  text: trimmedText,
+                });
+              }
               note.value = '';
               statusMsg.textContent = '';
             } catch (err) {
               statusMsg.textContent = err instanceof Error ? err.message : String(err);
             } finally {
-              submitBtn.disabled = false;
+              submitBtn!.disabled = false;
+              syncSubmitLabel();
             }
           });
           actions.appendChild(submitBtn);
@@ -123,11 +177,17 @@ export const askPlugin: Plugin<void> = {
         copyBtn.textContent = labels.copyMd;
         copyBtn.addEventListener('click', () => {
           const selected = radioGroup.querySelector<HTMLInputElement>('input[type="radio"]:checked');
+          const trimmedText = note.value.trim();
+          if (!selected && !trimmedText) {
+            statusMsg.textContent = labels.chooseOrComment;
+            return;
+          }
+          statusMsg.textContent = '';
           const md = formatSingleMarkdown({
             docId: ctx.page.docId,
             anchor: askId,
             choice: selected?.value,
-            text: note.value.trim(),
+            text: trimmedText,
           });
           void copyText(md, copyBtn, labels);
         });
