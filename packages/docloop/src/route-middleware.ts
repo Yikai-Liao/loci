@@ -1,7 +1,7 @@
 /// <reference path="./virtual.d.ts" />
 import { defineRouteMiddleware, type StarlightRouteData } from '@astrojs/starlight/route-data';
 import { snapshot as rawSnapshot } from 'virtual:docloop/data';
-import type { DocloopSnapshot } from './integration.js';
+import type { DocloopSnapshot } from './snapshot.js';
 
 const snapshot = rawSnapshot as DocloopSnapshot;
 
@@ -112,16 +112,17 @@ function applyBadges(
   }
 }
 
+const docsById = new Map<string, DocloopSnapshot['docs'][number]>(
+  snapshot.docs.map((d: DocloopSnapshot['docs'][number]) => [d.id, d]),
+);
+const docsByHref = new Map<string, DocloopSnapshot['docs'][number]>(
+  snapshot.docs.map((d: DocloopSnapshot['docs'][number]) => [normalizeHref(d.href), d]),
+);
+const baseUrl = snapshot.baseUrl ?? '/';
+
 export const onRequest = defineRouteMiddleware((context) => {
   const route = (context.locals as { starlightRoute?: StarlightRouteData }).starlightRoute;
   if (!route) return;
-  const docsById = new Map<string, DocloopSnapshot['docs'][number]>(
-    snapshot.docs.map((d: DocloopSnapshot['docs'][number]) => [d.id, d]),
-  );
-  const docsByHref = new Map<string, DocloopSnapshot['docs'][number]>(
-    snapshot.docs.map((d: DocloopSnapshot['docs'][number]) => [normalizeHref(d.href), d]),
-  );
-  const baseUrl = snapshot.baseUrl ?? '/';
   const isEn = isEnglishLocale(route.lang);
 
   const isProduction = snapshot.buildMode === 'production' || snapshot.mode === 'production';

@@ -7,38 +7,10 @@ import type { Loader } from 'astro/loaders';
 import { parseDoc } from './doc-model.js';
 import { findRepoRoot } from './project.js';
 import { resolveSafeRepoFileSync } from './code-ref.js';
+import { resolveModeForLoader } from './mode.js';
 
-export type DocloopBuildMode = 'preview' | 'production';
-
-export function resolveDocloopMode(
-  optionMode?: DocloopBuildMode,
-  command?: string,
-): DocloopBuildMode {
-  if (optionMode === 'preview' || optionMode === 'production') {
-    return optionMode;
-  }
-  const envMode = process.env.DOCLOOP_MODE;
-  if (envMode === 'preview' || envMode === 'production') {
-    return envMode;
-  }
-  const resolved = process.env.DOCLOOP_RESOLVED_MODE;
-  if (resolved === 'preview' || resolved === 'production') {
-    return resolved;
-  }
-  return command === 'dev' ? 'preview' : 'production';
-}
-
-function resolveModeForLoader(): DocloopBuildMode {
-  const resolved = process.env.DOCLOOP_RESOLVED_MODE;
-  if (resolved === 'preview' || resolved === 'production') {
-    return resolved;
-  }
-  const envMode = process.env.DOCLOOP_MODE;
-  if (envMode === 'preview' || envMode === 'production') {
-    return envMode;
-  }
-  return 'production';
-}
+export { resolveDocloopMode } from './mode.js';
+export type { DocloopBuildMode } from './mode.js';
 
 interface CodeDepRecord {
   absPath: string;

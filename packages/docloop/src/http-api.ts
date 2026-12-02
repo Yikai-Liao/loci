@@ -8,15 +8,11 @@ import {
   type FeedbackEvent,
   type FeedbackStance,
 } from './feedback.js';
-import type { DocloopBuildMode } from './loaders.js';
-import { loadProject, loadSingleDoc } from './project.js';
+import type { DocloopBuildMode } from './mode.js';
+import { loadProject, loadSingleDoc, prefixBase } from './project.js';
 import type { DocloopRepoConfig } from './remark.js';
 
-export function prefixBase(href: string, base: string | undefined): string {
-  const b = (base ?? '/').replace(/\/+$/, '');
-  if (!b) return href;
-  return href === '/' ? `${b}/` : `${b}${href}`;
-}
+export { prefixBase } from './project.js';
 
 export function sendJson(res: ServerResponse, status: number, data: unknown): void {
   res.statusCode = status;

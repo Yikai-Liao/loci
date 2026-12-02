@@ -1,3 +1,4 @@
+import type { FeedbackStance, FeedbackThread as StoredFeedbackThread } from '../feedback.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { PageService } from './services/page.js';
 import type { ThemeService } from './services/theme.js';
@@ -5,8 +6,9 @@ import type { FeedbackService } from './services/feedback.js';
 import type { AnchorsService } from './services/anchors.js';
 import type { SandboxService } from './services/sandbox.js';
 
+export type { FeedbackStance } from '../feedback.js';
+
 export type ThemeMode = 'light' | 'dark';
-export type FeedbackStance = 'agree' | 'push-back' | 'need-proof';
 export type DocloopPageMode = 'dev' | 'static' | 'production';
 
 export const SUPPORTED_SANDBOX_CAPS = ['theme', 'frame'] as const;
@@ -18,27 +20,8 @@ export type EmbedCapability = (typeof SUPPORTED_SANDBOX_CAPS)[number];
  */
 export type ReservedEmbedCapability = 'review';
 
-export interface FeedbackThread {
-  id: string;
-  ts: string;
-  doc: string;
-  anchor: string;
-  kind: 'comment' | 'answer';
-  choice?: string;
-  stance?: FeedbackStance;
-  text: string;
-  quote?: string;
-  author: 'reviewer' | 'agent';
-  status: 'open' | 'resolved';
-  orphaned: boolean;
-  stale?: boolean;
-  resolution?: {
-    id: string;
-    ts: string;
-    text: string;
-    author: 'reviewer' | 'agent';
-  };
-}
+/** Browser projection of the stored thread; older static previews may omit stale. */
+export type FeedbackThread = Omit<StoredFeedbackThread, 'seen' | 'stale'> & { stale?: boolean };
 
 export interface PageData {
   docId: string | null;

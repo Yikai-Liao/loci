@@ -10,12 +10,10 @@ import { reviewDrawerPlugin } from './plugins/review-drawer.js';
 import { askPlugin } from './plugins/ask.js';
 import { mermaidPlugin } from './plugins/mermaid.js';
 import { embedPlugin } from './plugins/embed.js';
-import { liveSyncPlugin, applyFetchedDocumentSwap } from './plugins/live-sync.js';
+import { liveSyncPlugin } from './plugins/live-sync.js';
 import {
   componentsPlugin,
   registerProjectComponents,
-  getComponentFiber,
-  clearRegisteredProjectComponentsForTests,
 } from './plugins/components.js';
 
 export * from './types.js';
@@ -31,12 +29,10 @@ export { reviewDrawerPlugin } from './plugins/review-drawer.js';
 export { askPlugin } from './plugins/ask.js';
 export { mermaidPlugin } from './plugins/mermaid.js';
 export { embedPlugin } from './plugins/embed.js';
-export { liveSyncPlugin, applyFetchedDocumentSwap } from './plugins/live-sync.js';
+export { liveSyncPlugin } from './plugins/live-sync.js';
 export {
   componentsPlugin,
   registerProjectComponents,
-  getComponentFiber,
-  clearRegisteredProjectComponentsForTests,
 } from './plugins/components.js';
 
 export const DocloopHostPlugin: Plugin<PageServiceConfig> = {
@@ -55,9 +51,7 @@ export const DocloopHostPlugin: Plugin<PageServiceConfig> = {
     ctx.plugin(mermaidPlugin);
     ctx.plugin(embedPlugin);
     ctx.plugin(componentsPlugin);
-    ctx.plugin(liveSyncPlugin, {
-      onSwapComplete: () => mountDocloopHost(config),
-    });
+    ctx.plugin(liveSyncPlugin);
   },
 };
 
