@@ -45,9 +45,10 @@ describe('checkProject', () => {
     const { siteRoot } = await makeTempRepoCopy();
     const docsDir = path.join(siteRoot, 'src/content/docs');
 
-    // Draft with: no leading tldr, stale (>14d), ask missing id, ask >4 options, missing embed label/file, missing files path, retires warning, stale code glob
+    // Topic-nested draft with: no leading tldr, stale (>14d), ask missing id, ask >4 options, missing embed label/file, missing files path, retires warning, stale code glob
+    await fs.mkdir(path.join(docsDir, 'design/feedback'), { recursive: true });
     await fs.writeFile(
-      path.join(docsDir, 'drafts/broken-draft.md'),
+      path.join(docsDir, 'design/feedback/broken-draft.md'),
       `---
 title: Broken Draft
 status: draft
@@ -82,11 +83,11 @@ code:
       'utf8',
     );
 
-    // Draft dir doc marked stable + duplicate decision id + invalid decision status + invalid supersedes + ask in stable + retires error when stable
+    // Stable doc anywhere (no directory coupling) + duplicate decision id + invalid decision status + invalid supersedes + ask in stable + retires error when stable
     await fs.writeFile(
       path.join(docsDir, 'drafts/illegal-stable.md'),
       `---
-title: Illegal Stable in Drafts
+title: Stable Doc Checks
 status: stable
 retires:
   - src/legacy-old.js
@@ -137,7 +138,7 @@ d-feature-a 状态是 accepted，不是 superseded。
     expect(rules).toContain('error:ask/missing-id');
     expect(rules).toContain('error:embed/missing-label');
     expect(rules).toContain('error:embed/missing-file');
-    expect(rules).toContain('error:lifecycle/draft-status-stable');
+    expect(rules).not.toContain('error:lifecycle/draft-status-stable');
     expect(rules).toContain('error:ask/forbidden-in-stable');
     expect(rules).toContain('error:decision/duplicate-id');
     expect(rules).toContain('error:decision/invalid-status');

@@ -22,16 +22,12 @@ export default defineConfig({
         { label: '首页', slug: 'index' },
         { label: '评审台 · Review Desk', link: '/docloop/' },
         {
-          label: '草稿区',
-          items: [{ autogenerate: { directory: 'drafts' } }],
-        },
-        {
           label: '架构与决策',
-          items: [{ autogenerate: { directory: 'design' } }],
+          items: [{ autogenerate: { directory: 'design', collapsed: true } }],
         },
         {
           label: '指南与规范',
-          items: [{ autogenerate: { directory: 'guides' } }],
+          items: [{ autogenerate: { directory: 'guides', collapsed: true } }],
         },
       ],
     }),

@@ -1000,6 +1000,48 @@ body:has(.docloop-panel-drawer:not([hidden])) .sl-markdown-content > .docloop-th
   color: var(--dl-danger);
 }
 
+.docloop-inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+  margin: 0.85rem 0 1.75rem;
+}
+
+.docloop-inbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.docloop-inbox-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1.5px solid var(--dl-border-strong);
+}
+
+.docloop-inbox-group__topic {
+  font-family: var(--dl-font-mono);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--dl-accent);
+  background: transparent;
+  padding: 0;
+}
+
+.docloop-inbox-group__meta {
+  font-family: var(--dl-font-mono);
+  font-size: 0.76rem;
+  color: var(--dl-ink-soft);
+}
+
+.docloop-inbox-group > .docloop-desk-list {
+  margin: 0;
+}
+
 .docloop-desk-list {
   display: flex;
   flex-direction: column;

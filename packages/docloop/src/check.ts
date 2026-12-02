@@ -101,9 +101,10 @@ export async function checkProject(
   let legacyRemaining = 0;
 
   for (const item of project.docs) {
-    const { doc, isDraftDir, feedback } = item;
-    const isDraftDoc = isDraftDir || doc.frontmatter.status === 'draft';
-    if (isDraftDoc) draftsCount++;
+    const { doc, feedback } = item;
+    const isActiveDraft =
+      doc.frontmatter.status === 'draft' || doc.frontmatter.status === 'aligned';
+    if (isActiveDraft) draftsCount++;
     pendingFeedback += feedback.pending.length;
 
     // 1. Frontmatter parse / schema errors
@@ -138,19 +139,8 @@ export async function checkProject(
       });
     }
 
-    // 3. Drafts directory vs status checks
-    if (isDraftDir && doc.frontmatter.status === 'stable') {
-      issues.push({
-        severity: 'error',
-        rule: 'lifecycle/draft-status-stable',
-        doc: doc.id,
-        line: 1,
-        message: '草稿区（drafts/）中的文档 status 不能为 stable；请使用 docloop promote 归档移出草稿区。',
-      });
-    }
-
-    // 4. Drafts must start with :::tldr
-    if (isDraftDoc && !doc.startsWithTldr) {
+    // 3. Active drafts/aligned must start with :::tldr
+    if (isActiveDraft && !doc.startsWithTldr) {
       issues.push({
         severity: 'warning',
         rule: 'draft/tldr-first',
@@ -160,8 +150,8 @@ export async function checkProject(
       });
     }
 
-    // 5. Drafts older than 14 days
-    if (isDraftDoc) {
+    // 4. Drafts/aligned older than 14 days
+    if (isActiveDraft) {
       const updatedMs =
         doc.frontmatter.updated instanceof Date
           ? doc.frontmatter.updated.getTime()

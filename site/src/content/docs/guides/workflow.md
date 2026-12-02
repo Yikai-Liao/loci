@@ -10,14 +10,16 @@ sidebar:
 
 ## 文档状态机
 
-每篇文档通过 frontmatter 中的 `status` 与所在目录管理生命周期（注意：永远不要使用 Starlight 内置的 `draft: true` 键，因为它会在生产构建中隐藏页面，导致 PR 预览站点无法审阅草稿）：
+每篇文档始终按主题与功能域目录（例如 `design/auth/`、`guides/`）存放在原地，**仅通过** frontmatter 中的 `status` 管理生命周期（注意：永远不要使用 Starlight 内置的 `draft: true` 键，因为它会干扰全站内容收集）：
 
 ```mermaid
 flowchart LR
-  D[draft · 草稿区 drafts/] -->|收拢意见、ask 转为 decision| A[aligned · 已对齐]
-  A -->|实现代码、删除 retires 旧代码、清空反馈| S[stable · 正式文档 design/guides]
+  D[draft · 主题目录下起草] -->|收拢意见、ask 转为 decision| A[aligned · 待对齐待实现]
+  A -->|实现代码、删除 retires 旧代码、清空反馈| S[stable · 稳态沉淀]
   S -->|被新方案取代| X[superseded · 已替代]
 ```
+
+所有 `status: draft` 与 `status: aligned` 的文档会自动加上侧栏状态徽章，并汇总到 **[评审台（`/docloop/`）](/docloop/)** 的收件箱中按主题分组与优先级排序。
 
 ## 为什么不在正文里写反馈？
 
@@ -42,15 +44,13 @@ code:
 
 ## 归档命令（`docloop promote`）
 
-归档前必须通过两道硬门禁：**没有未处理的反馈** 且 **文档中不再有未转换的 `:::ask`**。执行：
+归档前必须通过两道硬门禁：**没有未处理的反馈** 且 **文档中不再有未转换的 `:::ask`**。在主题目录下直接原地转为 `stable`：
 
 ```bash
-npx docloop promote drafts/auth-token --to design/auth-token
+npx docloop promote design/auth/auth-token
 ```
 
-命令会自动完成：
+若确实需要迁移目录路径，可附加 `--to <new-path>`：
 
-1. 将文档移至 `src/content/docs/design/auth-token.md`，更新 `status: stable` 与 `updated` 日期；
-2. 迁移 `public/embeds/drafts/auth-token/` 到新目录；
-3. 扫描所有文档把指向旧路径和旧 embed 的链接自动改写为新路径；
-4. 删除 `.docloop/feedback/drafts/auth-token.jsonl`（历史对话与决策演变保留在 Git 提交记录中）。
+1. 将 frontmatter 更新为 `status: stable` 与最新 `updated` 日期（若指定 `--to` 则同时移动 `.md` 与 `public/embeds/<doc-id>/` 并改写全站链接，否则原地升级、保留 URL 零断链）；
+2. 清理 `.docloop/feedback/<doc-id>.jsonl`（历史对话与决策演变保留在 Git 提交记录中）。

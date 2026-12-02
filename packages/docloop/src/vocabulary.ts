@@ -50,7 +50,7 @@ export const DIRECTIVE_VOCABULARY: readonly DirectiveSpec[] = [
     },
     attrs: [],
     textEquivalent: 'Agent 与人类共读的开篇摘要，概括方案结论、待拍板问题与核心代价。',
-    checkRule: '草稿（drafts/ 下或 status=draft）建议以 :::tldr 开头，缺失时触发 warning。',
+    checkRule: '草稿（status: draft | aligned）建议以 :::tldr 开头，缺失时触发 warning。',
     exampleSource: `:::tldr
 **结论**：采用单仓 Markdown + remark 指令作为唯一事实源。
 **需决策**：确认目录生命周期划分（\`#lifecycle\`）。

@@ -16,7 +16,6 @@ export interface LoadedDoc {
   doc: ParsedDoc;
   filePath: string;
   relPath: string;
-  isDraftDir: boolean;
   mtimeMs: number;
   feedback: FoldedFeedback & { errors: string[] };
 }
@@ -112,7 +111,6 @@ export async function loadSingleDoc(
           doc: parsed,
           filePath: candidate,
           relPath,
-          isDraftDir: docId === 'drafts' || docId.startsWith('drafts/'),
           mtimeMs: stat.mtimeMs,
           feedback,
         },
@@ -162,12 +160,10 @@ export async function loadProject(siteRootInput: string): Promise<LoadedProject>
     const id = docIdFromFilePath(filePath, docsDir);
     const parsed = parseDoc(raw, { id, path: filePath, vocabulary });
     const feedback = await readDocFeedback(feedbackDir, id, parsed.anchors);
-    const isDraftDir = id === 'drafts' || id.startsWith('drafts/');
     const loaded: LoadedDoc = {
       doc: parsed,
       filePath,
       relPath,
-      isDraftDir,
       mtimeMs: stat.mtimeMs,
       feedback,
     };

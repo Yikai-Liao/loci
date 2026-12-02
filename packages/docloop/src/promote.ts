@@ -161,7 +161,7 @@ async function removeEmptyParents(dir: string, stopAt: string): Promise<void> {
 export async function promoteDoc(
   siteRootInput: string,
   fromDocInput: string,
-  toSlugInput: string,
+  toSlugInput?: string,
   now: Date = new Date(),
 ): Promise<PromoteResult> {
   const resolvedSite = path.resolve(siteRootInput);
@@ -170,17 +170,13 @@ export async function promoteDoc(
   return withDocloopLock(lockRoot, async () => {
     const project = await loadProject(resolvedSite);
     const fromId = normalizeDocId(fromDocInput);
-    const toId = normalizeDocId(toSlugInput);
+    const hasDestination = Boolean(toSlugInput && toSlugInput.trim().length > 0);
+    const toId = hasDestination ? normalizeDocId(toSlugInput!) : fromId;
 
-    if (!toId || toId.split('/').some((s) => s === '..' || s === '.' || !s)) {
+    if (hasDestination && (!toId || toId.split('/').some((s) => s === '..' || s === '.' || !s))) {
       throw new Error(`Invalid --to target slug: "${toSlugInput}"`);
     }
-    if (fromId === toId) {
-      throw new Error(`Source and destination doc ids are identical: "${fromId}"`);
-    }
-    if (toId === 'drafts' || toId.startsWith('drafts/')) {
-      throw new Error(`Target "--to ${toId}" cannot stay inside drafts/.`);
-    }
+    const moving = hasDestination && toId !== fromId;
 
     const source = project.docsById.get(fromId);
     if (!source) {
@@ -213,6 +209,63 @@ export async function promoteDoc(
       throw new Error(
         `Cannot promote "${fromId}": ${source.doc.asks.length} :::ask block(s) still exist. Convert answered asks into :::decision blocks first.`,
       );
+    }
+
+    const todayIso = now.toISOString().slice(0, 10);
+    let updatedContent = updateFrontmatterForPromote(source.doc.raw, todayIso);
+    const customSlug =
+      typeof source.doc.rawFrontmatter.slug === 'string'
+        ? source.doc.rawFrontmatter.slug
+        : undefined;
+
+    if (!moving) {
+      await assertSafePathWithinRoot(project.docsDir, source.filePath);
+      const simulatedParsed = parseDoc(updatedContent, {
+        id: fromId,
+        path: source.filePath,
+        vocabulary: project.vocabulary,
+      });
+      const simulatedDocs = project.docs.map((d) =>
+        d.doc.id === fromId ? { ...d, doc: simulatedParsed } : d,
+      );
+      const simulatedProject = {
+        ...project,
+        docs: simulatedDocs,
+        docsById: new Map(simulatedDocs.map((d) => [d.doc.id, d])),
+      };
+      const simulatedCheck = await checkProject(simulatedProject, now);
+      const blockingErrors = simulatedCheck.issues.filter(
+        (i) => i.severity === 'error' && i.doc === fromId,
+      );
+      if (blockingErrors.length > 0) {
+        throw new Error(
+          `Cannot promote "${fromId}": post-promote check failed: ${blockingErrors.map((e) => `[${e.rule}] ${e.message}`).join('; ')}`,
+        );
+      }
+
+      await fs.writeFile(source.filePath, updatedContent, 'utf8');
+
+      const logPath = resolveFeedbackLogPath(project.feedbackDir, fromId);
+      let deletedFeedbackLog = false;
+      try {
+        await assertSafePathWithinRoot(project.feedbackDir, logPath);
+        await fs.unlink(logPath);
+        await removeEmptyParents(path.dirname(logPath), project.feedbackDir);
+        deletedFeedbackLog = true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+
+      return {
+        fromId,
+        toId: fromId,
+        fromPath: source.filePath,
+        toPath: source.filePath,
+        movedEmbedDir: false,
+        rewrittenDocs: [],
+        deletedFeedbackLog,
+        warnings: [],
+      };
     }
 
     const ext = path.extname(source.filePath) || '.md';
@@ -250,19 +303,17 @@ export async function promoteDoc(
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
 
-    const todayIso = now.toISOString().slice(0, 10);
-    let updatedContent = updateFrontmatterForPromote(source.doc.raw, todayIso);
-    const customSlug =
-      typeof source.doc.rawFrontmatter.slug === 'string'
-        ? source.doc.rawFrontmatter.slug
-        : undefined;
     updatedContent = rewriteDocLinksAst(updatedContent, fromId, toId, fromId, customSlug);
 
     // Gate 3: Simulate post-promote check (status: stable) before mutating disk (enforces D5 retires, embeds, decisions)
-    const simulatedParsed = parseDoc(updatedContent, { id: toId, path: targetPath });
+    const simulatedParsed = parseDoc(updatedContent, {
+      id: toId,
+      path: targetPath,
+      vocabulary: project.vocabulary,
+    });
     const simulatedDocs = project.docs.map((d) =>
       d.doc.id === fromId
-        ? { ...d, doc: simulatedParsed, isDraftDir: false, filePath: targetPath }
+        ? { ...d, doc: simulatedParsed, filePath: targetPath }
         : d,
     );
     const simulatedProject = {
@@ -358,7 +409,7 @@ export async function promoteDoc(
       // 4. Remove source doc
       await fs.unlink(source.filePath);
       unlinkedSource = true;
-      await removeEmptyParents(path.dirname(source.filePath), path.join(project.docsDir, 'drafts'));
+      await removeEmptyParents(path.dirname(source.filePath), project.docsDir);
       if (movedEmbedDir) {
         await removeEmptyParents(path.dirname(fromEmbedDir), path.join(project.publicDir, 'embeds'));
       }

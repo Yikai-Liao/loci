@@ -6,8 +6,44 @@ const lang = Astro.currentLocale ?? snapshot.locale ?? 'zh-CN';
 const isEn = lang.toLowerCase().startsWith('en');
 
 const drafts = snapshot.docs.filter(
-  (d) => d.isDraftDir || d.status === 'draft' || d.status === 'aligned',
+  (d) => d.status === 'draft' || d.status === 'aligned',
 );
+
+function topicPathForId(id: string): string {
+  const idx = id.lastIndexOf('/');
+  return idx === -1 ? (isEn ? 'root' : '根目录') : id.slice(0, idx);
+}
+
+const inboxGroupsMap = new Map<string, typeof drafts>();
+for (const doc of drafts) {
+  const topic = topicPathForId(doc.id);
+  const arr = inboxGroupsMap.get(topic);
+  if (arr) arr.push(doc);
+  else inboxGroupsMap.set(topic, [doc]);
+}
+
+const inboxGroups = [...inboxGroupsMap.entries()]
+  .map(([topic, docs]) => {
+    const sortedDocs = [...docs].sort(
+      (a, b) =>
+        b.pendingCount - a.pendingCount ||
+        a.updated.localeCompare(b.updated) ||
+        a.id.localeCompare(b.id),
+    );
+    const totalPending = sortedDocs.reduce((sum, d) => sum + d.pendingCount, 0);
+    const oldestUpdated = sortedDocs.reduce(
+      (min, d) => (d.updated < min ? d.updated : min),
+      sortedDocs[0]?.updated ?? '9999-12-31',
+    );
+    return { topic, docs: sortedDocs, totalPending, oldestUpdated };
+  })
+  .sort(
+    (a, b) =>
+      b.totalPending - a.totalPending ||
+      a.oldestUpdated.localeCompare(b.oldestUpdated) ||
+      a.topic.localeCompare(b.topic),
+  );
+
 const docsWithPending = snapshot.docs.filter((d) => d.pendingCount > 0);
 const orphanLogsWithPending = snapshot.orphanFeedbackLogs.filter((o) => o.pendingCount > 0);
 const checkIssues = snapshot.issues;
@@ -37,7 +73,7 @@ function statusBadgeText(status: string): string {
     case 'draft':
       return '草稿';
     case 'aligned':
-      return '已对齐';
+      return '待对齐';
     case 'stable':
       return '稳定';
     case 'superseded':
@@ -69,7 +105,7 @@ function decisionStatusText(status: string): string {
     tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
   }}
   headings={[
-    { depth: 2, slug: 'drafts', text: isEn ? 'Drafts & Active Reviews' : '草稿与对齐进展' },
+    { depth: 2, slug: 'inbox', text: isEn ? 'Review Inbox' : '待对齐收件箱' },
     { depth: 2, slug: 'pending-feedback', text: isEn ? 'Pending Feedback' : '待处理反馈明细' },
     { depth: 2, slug: 'decision-log', text: isEn ? 'Decision Log (ADR)' : '决策台账（ADR）' },
     { depth: 2, slug: 'legacy', text: isEn ? 'Legacy Retirement & Health Checks' : '遗留代码清理与健康检查' },
@@ -77,7 +113,7 @@ function decisionStatusText(status: string): string {
 >
   <section class="docloop-desk-metrics" aria-label={isEn ? 'Project Summary' : '项目概览'}>
     <div class="docloop-metric" data-primary="true">
-      <span class="docloop-metric__label">{isEn ? 'Drafts / Active' : '草稿区'}</span>
+      <span class="docloop-metric__label">{isEn ? 'Review Inbox' : '待对齐文档'}</span>
       <strong class="docloop-metric__value">{drafts.length}</strong>
     </div>
     <div class="docloop-metric" data-primary="true">
@@ -104,41 +140,58 @@ function decisionStatusText(status: string): string {
     </div>
   </section>
 
-  <h2 id="drafts">{isEn ? 'Drafts & Active Reviews' : '草稿与对齐进展'}</h2>
-  {drafts.length === 0 ? (
-    <p>{isEn ? 'No active drafts. Run `docloop new <slug>` to start one.' : '草稿区暂无未归档提案，可运行 `docloop new <slug>` 新建。'}</p>
+  <h2 id="inbox">{isEn ? 'Review Inbox' : '待对齐收件箱'}</h2>
+  {inboxGroups.length === 0 ? (
+    <p>
+      {isEn
+        ? 'No draft or aligned proposals in the inbox. Run `docloop new <topic-path>/<slug>` to start one.'
+        : '当前收件箱暂无 draft / aligned 文档，可运行 `docloop new <topic-path>/<slug>` 新建。'}
+    </p>
   ) : (
-    <div class="docloop-desk-list">
-      {drafts.map((doc) => (
-        <article class="docloop-desk-card">
-          <header class="docloop-desk-card__head">
-            <span class={`docloop-status-pill docloop-status-pill--${doc.status}`}>
-              {statusBadgeText(doc.status)}
-            </span>
-            <a class="docloop-desk-card__title" href={docHref(doc.id)}>{doc.title}</a>
-            <span class="docloop-desk-card__meta">
-              {doc.id} · {doc.updated}
+    <div class="docloop-inbox-list">
+      {inboxGroups.map((group) => (
+        <section class="docloop-inbox-group">
+          <header class="docloop-inbox-group__head">
+            <code class="docloop-inbox-group__topic">{group.topic}</code>
+            <span class="docloop-inbox-group__meta">
+              {group.docs.length} {isEn ? 'doc(s)' : '篇文档'} · {group.totalPending}{' '}
+              {isEn ? 'pending feedback' : '条待处理反馈'}
             </span>
           </header>
-          {doc.description && <p class="docloop-desk-card__desc">{doc.description}</p>}
-          <div class="docloop-desk-card__stats">
-            <span>{isEn ? 'Pending feedback' : '待处理反馈'}：<strong>{doc.pendingCount}</strong></span>
-            <span>{isEn ? 'Open asks' : '待拍板 ask'}：<strong>{doc.asks.length}</strong></span>
-            <span>{isEn ? 'Decisions' : '决策块'}：<strong>{doc.decisions.length}</strong></span>
+          <div class="docloop-desk-list">
+            {group.docs.map((doc) => (
+              <article class="docloop-desk-card">
+                <header class="docloop-desk-card__head">
+                  <span class={`docloop-status-pill docloop-status-pill--${doc.status}`}>
+                    {statusBadgeText(doc.status)}
+                  </span>
+                  <a class="docloop-desk-card__title" href={docHref(doc.id)}>{doc.title}</a>
+                  <span class="docloop-desk-card__meta">
+                    {doc.id} · {doc.updated}
+                  </span>
+                </header>
+                {doc.description && <p class="docloop-desk-card__desc">{doc.description}</p>}
+                <div class="docloop-desk-card__stats">
+                  <span>{isEn ? 'Pending feedback' : '待处理反馈'}：<strong>{doc.pendingCount}</strong></span>
+                  <span>{isEn ? 'Open asks' : '待拍板 ask'}：<strong>{doc.asks.length}</strong></span>
+                  <span>{isEn ? 'Decisions' : '决策块'}：<strong>{doc.decisions.length}</strong></span>
+                </div>
+                {doc.asks.length > 0 && (
+                  <div class="docloop-desk-card__asks">
+                    {doc.asks.map((ask) => (
+                      <a
+                        class="docloop-desk-ask-link"
+                        href={ask.id ? `${docHref(doc.id)}#${encodeURIComponent(ask.id)}` : docHref(doc.id)}
+                      >
+                        {ask.id ? `#${ask.id}` : 'ask'}：{ask.question || (isEn ? 'Open question' : '待拍板')}
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))}
           </div>
-          {doc.asks.length > 0 && (
-            <div class="docloop-desk-card__asks">
-              {doc.asks.map((ask) => (
-                <a
-                  class="docloop-desk-ask-link"
-                  href={ask.id ? `${docHref(doc.id)}#${encodeURIComponent(ask.id)}` : docHref(doc.id)}
-                >
-                  {ask.id ? `#${ask.id}` : 'ask'}：{ask.question || (isEn ? 'Open question' : '待拍板')}
-                </a>
-              ))}
-            </div>
-          )}
-        </article>
+        </section>
       ))}
     </div>
   )}

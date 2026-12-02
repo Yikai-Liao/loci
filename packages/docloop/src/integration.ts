@@ -142,7 +142,6 @@ async function readSnapshot(
         : undefined,
       status: item.doc.frontmatter.status,
       kind: item.doc.frontmatter.kind,
-      isDraftDir: item.isDraftDir,
       updated: updatedDate.toISOString().slice(0, 10),
       retires: item.doc.frontmatter.retires ?? [],
       code: item.doc.frontmatter.code ?? [],

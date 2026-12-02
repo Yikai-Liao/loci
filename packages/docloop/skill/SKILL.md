@@ -20,16 +20,16 @@ description: >-
 
 ## 完整协作闭环
 
-1. **建稿**：运行 `npx docloop new <slug> --title "<简洁标题>"` 在 `src/content/docs/drafts/` 创建草稿。
+1. **按主题建稿**：选择最贴近现有相关文档的主题路径，运行 `npx docloop new <topic-path>/<slug> --title "<简洁标题>"`（例如 `design/feedback/pr-sync`），在 `src/content/docs/<topic-path>/<slug>.md` 创建 `status: draft` 草稿（不再使用 `drafts/` 独立草稿目录；若只传裸文件名会报错并提示已有主题目录）。
 2. **写作**：按下方写作规则填写草稿（首屏 `:::tldr`、结构图、对比与 `:::ask`、`:::risk`、`:::files`）。
-3. **邀审**：把预览 URL（例如 `http://localhost:4321/drafts/<slug>/`）和 **具体需要人类拍板的 1–3 个问题** 直接发给用户；不要让用户在整篇文字里猜你要他决定什么。
+3. **邀审**：把预览 URL（例如 `http://localhost:4321/<topic-path>/<slug>/`）和 **具体需要人类拍板的 1–3 个问题** 直接发给用户；`/docloop/` 评审台会作为全局收件箱自动按主题聚合所有 `draft`/`aligned` 草稿、待处理反馈与未拍板 `ask`。
 4. **收反馈**：人类在网页标题旁批注或直接在 `:::ask` 选型提交后，运行 `npx docloop feedback` 拉取所有待处理条目（含引用文本、选项和锚点位置）。
 5. **修订并消项**：
    - 修改正文回应意见，每处理完一条就执行 `npx docloop resolve <feedback-id> --note "<处理结论>"`；
    - 将已拍板的 `:::ask` 替换为正式的 `:::decision[...]{#id status=accepted}`（若推翻旧决策，把旧决策改为 `status=superseded` 并在新决策加 `supersedes=old-id`）；
-   - 所有分歧收敛后，把 frontmatter `status` 改为 `aligned`。
+   - 所有分歧收敛后，把 frontmatter `status` 改为 `aligned`（侧栏自动展示 `待对齐` 徽章）。
 6. **实现与清旧**：按对齐方案写代码，删除 frontmatter `retires` 声明的废弃旧代码，更新 `code` 映射。
-7. **门禁与归档**：运行 `npx docloop check` 确认 `0 errors`（特别是 `retires` 已清理、`stable` 文档无残留 `ask`），执行 `npx docloop promote drafts/<slug> --to design/<slug>` 移出草稿区并清理反馈日志（历史保留在 Git）。
+7. **门禁与升格稳态**：运行 `npx docloop check` 确认 `0 errors`（特别是 `retires` 已清理、`stable` 文档无残留 `ask`），执行 `npx docloop promote <topic-path>/<slug>` 原地将 `status` 改为 `stable` 并清理反馈日志（仅在确实要迁移路径时传 `--to <new-path>`）。
 
 ## 写作铁律（降低阅读阻力，保护用户情绪）
 
@@ -104,7 +104,7 @@ description: >-
 - **用途**：首屏结论块：先说结论、需读者拍板的问题与核心代价。
 - **标签**：可选（可选标题（默认显示“一句话结论 / TL;DR”））
 - **文本等价**：Agent 与人类共读的开篇摘要，概括方案结论、待拍板问题与核心代价。
-- **校验规则**：草稿（drafts/ 下或 status=draft）建议以 :::tldr 开头，缺失时触发 warning。
+- **校验规则**：草稿（status: draft | aligned）建议以 :::tldr 开头，缺失时触发 warning。
 
 ```markdown
 :::tldr

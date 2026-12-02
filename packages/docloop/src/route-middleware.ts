@@ -85,13 +85,13 @@ function applyBadges(
       const pendingSuffix = docMeta.pendingCount > 0 ? ` · ${docMeta.pendingCount}` : '';
       if (docMeta.status === 'draft') {
         entry.badge = {
-          text: docMeta.pendingCount > 0 ? String(docMeta.pendingCount) : isEn ? 'draft' : '草稿',
+          text: `${isEn ? 'Draft' : '草稿'}${pendingSuffix}`,
           variant: 'caution',
           class: 'docloop-sb-badge docloop-sb-badge--draft',
         };
       } else if (docMeta.status === 'aligned') {
         entry.badge = {
-          text: `${isEn ? 'Aligned' : '已对齐'}${pendingSuffix}`,
+          text: `${isEn ? 'Aligned' : '待对齐'}${pendingSuffix}`,
           variant: 'tip',
           class: 'docloop-sb-badge docloop-sb-badge--aligned',
         };
@@ -130,8 +130,7 @@ export const onRequest = defineRouteMiddleware((context) => {
   const currentDoc = docsById.get(docId);
 
   const isDraftOrAligned = Boolean(
-    currentDoc &&
-      (currentDoc.isDraftDir || currentDoc.status === 'draft' || currentDoc.status === 'aligned'),
+    currentDoc && (currentDoc.status === 'draft' || currentDoc.status === 'aligned'),
   );
   const hasAnyNotes = Boolean(currentDoc && currentDoc.threads.length > 0);
   if (isDraftOrAligned || hasAnyNotes) {
@@ -150,7 +149,7 @@ export const onRequest = defineRouteMiddleware((context) => {
       route.entry.data.banner = {
         content: isEn
           ? `<strong>Aligned</strong> — Ready to implement and promote once remaining feedback (${currentDoc.pendingCount}) is cleared. <a href="${dashboardHref}">Review Desk →</a>`
-          : `<strong>已对齐（待沉淀）</strong> — 剩余 ${currentDoc.pendingCount} 条反馈；实现并清理遗留代码后可通过 <code>docloop promote</code> 归档。<a href="${dashboardHref}">前往评审台 →</a>`,
+          : `<strong>待对齐（待沉淀）</strong> — 剩余 ${currentDoc.pendingCount} 条反馈；实现并清理遗留代码后可通过 <code>docloop promote</code> 归档。<a href="${dashboardHref}">前往评审台 →</a>`,
       };
     } else if (currentDoc.status === 'superseded') {
       route.entry.data.banner = {

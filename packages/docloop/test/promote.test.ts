@@ -174,4 +174,73 @@ echo "keep /drafts/feature-a/ inside code block"
     expect(coreAfter).toContain('`/drafts/feature-a/`');
     expect(coreAfter).toContain('echo "keep /drafts/feature-a/ inside code block"');
   });
+
+  it('promotes in-place without --to, flipping status to stable and keeping file/embeds at same topic path', async () => {
+    const { siteRoot } = await makeTempRepoCopy();
+    const topicDraftPath = path.join(siteRoot, 'src/content/docs/design/auth/token-plan.md');
+    await fs.mkdir(path.dirname(topicDraftPath), { recursive: true });
+    await fs.mkdir(path.join(siteRoot, 'public/embeds/design/auth/token-plan'), { recursive: true });
+    await fs.writeFile(
+      path.join(siteRoot, 'public/embeds/design/auth/token-plan/state.html'),
+      '<h1>state</h1>',
+      'utf8',
+    );
+    await fs.writeFile(
+      topicDraftPath,
+      `---
+title: Token Plan
+status: aligned
+kind: proposal
+updated: 2026-12-01
+---
+
+:::tldr
+已对齐方案。
+:::
+
+::embed[状态演示]{src="/embeds/design/auth/token-plan/state.html" height=200}
+`,
+      'utf8',
+    );
+
+    const ev = await appendFeedbackEvent(path.join(siteRoot, '.docloop/feedback'), {
+      doc: 'design/auth/token-plan',
+      anchor: 'tldr',
+      kind: 'comment',
+      text: 'ok',
+      author: 'reviewer',
+    });
+    await appendFeedbackEvent(path.join(siteRoot, '.docloop/feedback'), {
+      doc: 'design/auth/token-plan',
+      anchor: 'tldr',
+      kind: 'resolve',
+      ref: ev.id,
+      text: 'resolved',
+      author: 'agent',
+    });
+
+    const res = await promoteDoc(
+      siteRoot,
+      'design/auth/token-plan',
+      undefined,
+      new Date('2026-12-02T12:00:00Z'),
+    );
+    expect(res.fromId).toBe('design/auth/token-plan');
+    expect(res.toId).toBe('design/auth/token-plan');
+    expect(res.toPath).toBe(topicDraftPath);
+    expect(res.movedEmbedDir).toBe(false);
+    expect(res.rewrittenDocs).toEqual([]);
+    expect(res.deletedFeedbackLog).toBe(true);
+
+    const after = await fs.readFile(topicDraftPath, 'utf8');
+    expect(after).toContain('status: stable');
+    expect(after).toContain('updated: 2026-12-02');
+    expect(after).toContain('/embeds/design/auth/token-plan/state.html');
+    await expect(
+      fs.access(path.join(siteRoot, 'public/embeds/design/auth/token-plan/state.html')),
+    ).resolves.toBeUndefined();
+    await expect(
+      fs.access(path.join(siteRoot, '.docloop/feedback/design/auth/token-plan.jsonl')),
+    ).rejects.toThrow();
+  });
 });

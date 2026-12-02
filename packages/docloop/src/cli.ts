@@ -75,11 +75,12 @@ function printHelp(): void {
 
 用法：
   docloop init [--dir docs] [--docloop <spec>]   初始化 Starlight+docloop 站点并安装 skill
-  docloop new <slug> [--title "..."] [--dir <dir>]  创建新草稿 drafts/<slug>.md
+  docloop new <topic-path>/<slug> [--title "..."] [--dir <dir>]
+                                                 在主题目录下创建新草稿（status: draft）
   docloop feedback [doc] [--json] [--all]        列出待处理反馈（或指定文档）
   docloop resolve <feedback-id> [--note "..."]   标记某条反馈为已处理（追加 resolve 事件）
   docloop check [--json]                         检查指令完整性、legacy 遗留与草稿寿命
-  docloop promote <doc-id> --to <dir/slug>       门禁通过后将草稿归档为稳定文档
+  docloop promote <doc-id> [--to <new-path>]     门禁通过后将草稿升为 stable（传入 --to 时同时迁移路径）
   docloop components [--json] [--dir <dir>]      输出当前项目完整组件词表（核心 + 自定义）
   docloop component new <name> [--kind container|leaf] [--dir <dir>]
                                                  生成自定义指令组件骨架
@@ -225,9 +226,10 @@ async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Pr
     console.log(`\n2) src/content.config.ts:`);
     console.log(`   import { docloopSchema } from 'docloop/schema';`);
     console.log(`   // schema: docsSchema({ extend: docloopSchema })`);
-    console.log(`\n3) 在 starlight sidebar 中增加评审台与草稿区分组：`);
+    console.log(`\n3) 在 starlight sidebar 中配置评审台与按主题折叠的目录分组：`);
     console.log(`   { label: '评审台 · Review Desk', link: '/docloop/' },`);
-    console.log(`   { label: '草稿区', items: [{ autogenerate: { directory: 'drafts' } }] }`);
+    console.log(`   { label: '架构与设计', items: [{ autogenerate: { directory: 'design', collapsed: true } }] },`);
+    console.log(`   { label: '指南', items: [{ autogenerate: { directory: 'guides', collapsed: true } }] }`);
   }
 
   // Install skill into <repoRoot>/.agents/skills/docloop/
@@ -244,6 +246,29 @@ async function cmdInit(flags: Record<string, string | boolean>, cwd: string): Pr
   return 0;
 }
 
+async function listTopicDirectories(docsDir: string, maxDepth = 3): Promise<string[]> {
+  const dirs: string[] = [];
+  async function walk(dir: string, rel: string, depth: number): Promise<void> {
+    if (depth > maxDepth) return;
+    let entries: fsSync.Dirent[];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name.startsWith('_')) {
+        continue;
+      }
+      const nextRel = rel ? `${rel}/${entry.name}` : entry.name;
+      dirs.push(nextRel);
+      await walk(path.join(dir, entry.name), nextRel, depth + 1);
+    }
+  }
+  await walk(docsDir, '', 1);
+  return dirs.sort((a, b) => a.localeCompare(b));
+}
+
 async function cmdNew(
   positionals: string[],
   flags: Record<string, string | boolean>,
@@ -251,33 +276,51 @@ async function cmdNew(
 ): Promise<number> {
   const slugRaw = positionals[0];
   if (!slugRaw) {
-    console.error('错误：请提供草稿 slug，例如 docloop new db-migration');
+    console.error(
+      '错误：请提供带主题路径的文档 ID，例如 `docloop new design/feedback/pr-sync`',
+    );
     return 1;
   }
   const slug = slugRaw
     .replace(/\\/g, '/')
     .replace(/^\/+|\/+$/g, '')
-    .replace(/^drafts\//, '')
-    .replace(/\.(md|mdx)$/i, '');
-  if (!slug || slug.split('/').some((s) => !s || s === '.' || s === '..')) {
-    console.error(`错误：非法的 slug "${slugRaw}"`);
+    .replace(/\.(md|mdx|markdown|mdown|mkdn|mkd|mdwn)$/i, '');
+  const segments = slug.split('/');
+  if (!slug || segments.some((s) => !s || s === '.' || s === '..')) {
+    console.error(`错误：非法的文档路径 "${slugRaw}"`);
     return 1;
   }
 
   const siteRoot = await resolveSiteRoot(getStringFlag(flags, 'dir'), cwd);
   const docsDir = path.join(siteRoot, 'src/content/docs');
-  const draftsDir = path.join(docsDir, 'drafts');
-  const target = path.resolve(draftsDir, `${slug}.md`);
 
-  await fs.mkdir(draftsDir, { recursive: true });
-  await assertSafePathWithinRoot(docsDir, target);
-
-  if (await exists(target)) {
-    console.error(`错误：草稿已存在：${target}`);
+  if (segments.length < 2) {
+    const topics = await listTopicDirectories(docsDir);
+    console.error(
+      `错误：请为文档指定主题目录（格式：<topic-path>/<slug>，收到 "${slug}"）；不再默认写入 drafts/ 目录。`,
+    );
+    if (topics.length > 0) {
+      console.error('当前已有的主题目录（建议选择其一或新建子主题）：');
+      for (const topic of topics) {
+        console.error(`  - ${topic}/${slug}`);
+      }
+    } else {
+      console.error(`示例：docloop new design/${slug}`);
+    }
     return 1;
   }
 
-  const title = getStringFlag(flags, 'title') ?? slug;
+  const target = path.resolve(docsDir, `${slug}.md`);
+
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await assertSafePathWithinRoot(docsDir, target);
+
+  if (await exists(target)) {
+    console.error(`错误：文档已存在：${target}`);
+    return 1;
+  }
+
+  const title = getStringFlag(flags, 'title') ?? segments[segments.length - 1];
   const description = getStringFlag(flags, 'description') ?? `${title} 设计提案草稿`;
   const today = new Date().toISOString().slice(0, 10);
 
@@ -298,7 +341,7 @@ async function cmdNew(
 
   const port = getStringFlag(flags, 'port') ?? '4321';
   console.log(`✓ 已创建草稿：${target}`);
-  console.log(`  预览 URL：http://localhost:${port}/drafts/${slug}/`);
+  console.log(`  预览 URL：http://localhost:${port}/${slug}/`);
   return 0;
 }
 
@@ -483,14 +526,18 @@ async function cmdPromote(
 ): Promise<number> {
   const docId = positionals[0];
   const toSlug = getStringFlag(flags, 'to');
-  if (!docId || !toSlug) {
-    console.error('错误：用法为 docloop promote <doc-id> --to <dir/slug>');
+  if (!docId) {
+    console.error('错误：用法为 docloop promote <doc-id> [--to <new-path>]');
     return 1;
   }
   const siteRoot = await resolveSiteRoot(getStringFlag(flags, 'dir'), cwd);
   try {
     const res = await promoteDoc(siteRoot, docId, toSlug);
-    console.log(`✓ 已归档文档：${res.fromId} → ${res.toId}`);
+    if (res.fromId === res.toId) {
+      console.log(`✓ 已原地转为 stable：${res.toId}`);
+    } else {
+      console.log(`✓ 已迁移并归档为 stable：${res.fromId} → ${res.toId}`);
+    }
     console.log(`  目标文件：${res.toPath}`);
     if (res.movedEmbedDir) console.log(`  已迁移 embeds：/embeds/${res.fromId}/ → /embeds/${res.toId}/`);
     if (res.rewrittenDocs.length > 0) {

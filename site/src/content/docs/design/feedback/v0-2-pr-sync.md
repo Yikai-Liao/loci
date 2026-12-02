@@ -40,7 +40,7 @@ flowchart LR
 
 ## 交互演示
 
-::embed[PR 评论同步进 JSONL 事件流与折叠状态交互演示]{src="/embeds/drafts/v0-2-pr-sync/flow.html" height=210}
+::embed[PR 评论同步进 JSONL 事件流与折叠状态交互演示]{src="/embeds/design/feedback/v0-2-pr-sync/flow.html" height=210}
 
 ## 需要拍板的问题
 

@@ -16,7 +16,7 @@ sidebar:
 
 ## `tldr`
 
-首屏结论块：先说结论、需读者拍板的问题与核心代价。（类型：`container`，校验：草稿（drafts/ 下或 status=draft）建议以 :::tldr 开头，缺失时触发 warning。）
+首屏结论块：先说结论、需读者拍板的问题与核心代价。（类型：`container`，校验：草稿（status: draft | aligned）建议以 :::tldr 开头，缺失时触发 warning。）
 
 **原始 Markdown：**
 

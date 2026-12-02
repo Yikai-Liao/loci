@@ -49,19 +49,27 @@ describe('docloop CLI', () => {
     const astroCfg = await fs.readFile(path.join(repo, 'docs/astro.config.mjs'), 'utf8');
     expect(astroCfg).toContain('// custom user comment');
 
-    // 3. new draft
+    // 3. bare slug errors and lists existing topic dirs; topic path creates draft
+    const bareRes = await captureConsole(() =>
+      runCli(['new', 'cache-layer', '--dir', 'docs'], repo),
+    );
+    expect(bareRes.code).toBe(1);
+    expect(bareRes.output).toContain('design/cache-layer');
+    expect(bareRes.output).toContain('guides/cache-layer');
+
     const newRes = await captureConsole(() =>
-      runCli(['new', 'cache-layer', '--title', '缓存层设计', '--dir', 'docs'], repo),
+      runCli(['new', 'design/cache-layer', '--title', '缓存层设计', '--dir', 'docs'], repo),
     );
     expect(newRes.code).toBe(0);
-    expect(newRes.output).toContain('http://localhost:4321/drafts/cache-layer/');
-    const draftPath = path.join(repo, 'docs/src/content/docs/drafts/cache-layer.md');
+    expect(newRes.output).toContain('http://localhost:4321/design/cache-layer/');
+    const draftPath = path.join(repo, 'docs/src/content/docs/design/cache-layer.md');
     const draftBody = await fs.readFile(draftPath, 'utf8');
     expect(draftBody).toContain('title: 缓存层设计');
+    expect(draftBody).toContain('status: draft');
 
     // 4. feedback & resolve
     const ev = await appendFeedbackEvent(path.join(repo, 'docs/.docloop/feedback'), {
-      doc: 'drafts/cache-layer',
+      doc: 'design/cache-layer',
       anchor: 'decision-1',
       kind: 'answer',
       choice: '选项 A',
@@ -88,21 +96,34 @@ describe('docloop CLI', () => {
 
     // 6. new handles special YAML characters cleanly & rejects path traversal
     const quotedRes = await captureConsole(() =>
-      runCli(['new', 'quoted-title', '--title', 'Fix: A "quoted" #title', '--dir', 'docs'], repo),
+      runCli(['new', 'design/quoted-title', '--title', 'Fix: A "quoted" #title', '--dir', 'docs'], repo),
     );
     expect(quotedRes.code).toBe(0);
     const { parseDoc } = await import('../src/doc-model.js');
     const quotedRaw = await fs.readFile(
-      path.join(repo, 'docs/src/content/docs/drafts/quoted-title.md'),
+      path.join(repo, 'docs/src/content/docs/design/quoted-title.md'),
       'utf8',
     );
-    const parsedQuoted = parseDoc(quotedRaw, { id: 'drafts/quoted-title', path: 'x' });
+    const parsedQuoted = parseDoc(quotedRaw, { id: 'design/quoted-title', path: 'x' });
     expect(parsedQuoted.rawFrontmatter.title).toBe('Fix: A "quoted" #title');
 
     const badNew = await captureConsole(() =>
       runCli(['new', '../../outside', '--dir', 'docs'], repo),
     );
     expect(badNew.code).toBe(1);
+
+    // 7. promote without --to upgrades status in place after clearing ask
+    await fs.writeFile(
+      draftPath,
+      draftBody.replace(/:::ask[\s\S]*?:::/g, ''),
+      'utf8',
+    );
+    const promoteRes = await captureConsole(() =>
+      runCli(['promote', 'design/cache-layer', '--dir', 'docs'], repo),
+    );
+    expect(promoteRes.code).toBe(0);
+    const promotedBody = await fs.readFile(draftPath, 'utf8');
+    expect(promotedBody).toContain('status: stable');
   });
 
   it('aborts init without overwriting conflicting non-Starlight files', async () => {
