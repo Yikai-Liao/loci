@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.astro/
+coverage/
+*.tgz
+.DS_Store
+test-results/
+playwright-report/
