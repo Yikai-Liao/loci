@@ -209,6 +209,7 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
         anchor: ev.anchor,
         kind: ev.kind,
         choice: ev.choice,
+        stance: ev.stance,
         text: ev.text,
         quote: ev.quote,
         seen: ev.seen,
@@ -237,7 +238,7 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
   const resolved = threads.filter((t) => t.status === 'resolved');
   return { doc, events, threads, pending, resolved };
 }
-</code></pre><figcaption class="docloop-code__caption"><span class="docloop-eyebrow docloop-code__eyebrow">CODE</span><span class="docloop-code__label">反馈事件折叠核心逻辑</span><span class="docloop-code__source"><code>packages/docloop/src/feedback.ts#L180-L235</code></span></figcaption></figure>
+</code></pre><figcaption class="docloop-code__caption"><span class="docloop-eyebrow docloop-code__eyebrow">CODE</span><span class="docloop-code__label">反馈事件折叠核心逻辑</span><span class="docloop-code__source"><code>packages/docloop/src/feedback.ts#L186-L242</code></span></figcaption></figure>
 </div>
 
 ## `agent`

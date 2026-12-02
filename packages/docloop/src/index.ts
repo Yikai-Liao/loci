@@ -56,9 +56,22 @@ export type {
   DocCodeRef,
   DocAgentBlock,
   DocInlineVisualHtml,
+  DocOptionItem,
+  DocOptionsGroup,
   DocBlock,
   DocUnknownDirective,
 } from './doc-model.js';
+
+export {
+  buildLlmsIndexMarkdown,
+  queryContextForFile,
+  normalizeRepoRelativeFile,
+} from './context.js';
+export type {
+  ContextFileMatch,
+  ContextRetiresWarning,
+  ContextQueryResult,
+} from './context.js';
 
 export {
   loadProject,
@@ -70,6 +83,7 @@ export type { LoadedDoc, LoadedProject } from './project.js';
 
 export {
   feedbackEventSchema,
+  FEEDBACK_STANCES,
   normalizeDocId,
   resolveFeedbackLogPath,
   parseFeedbackJsonl,
@@ -82,6 +96,7 @@ export type {
   FeedbackEvent,
   FeedbackKind,
   FeedbackAuthor,
+  FeedbackStance,
   FeedbackThread,
   FoldedFeedback,
   NewFeedbackInput,

@@ -22,13 +22,16 @@ import { resolveSafeRepoFileSync } from './code-ref.js';
 import { parseDoc } from './doc-model.js';
 import { checkProject, collectAllDecisions, getLegacySummary } from './check.js';
 import {
+  FEEDBACK_STANCES,
   appendFeedbackEvent,
   normalizeDocId,
   readDocFeedback,
+  type FeedbackStance,
 } from './feedback.js';
 import { resolveTheme, type ResolvedTheme } from './theme-contract.js';
 import { loadVocabularySync, type DocloopVocabulary } from './vocabulary.js';
 import { resolveDocloopMode, type DocloopBuildMode } from './loaders.js';
+import { buildLlmsIndexMarkdown } from './context.js';
 
 export interface DocloopPluginOptions {
   repo?: DocloopRepoConfig;
@@ -165,6 +168,16 @@ async function readSnapshot(
       headings: item.doc.headings,
       asks: isProduction ? [] : item.doc.asks,
       decisions: item.doc.decisions,
+      rejectedOptions: item.doc.optionsGroups.flatMap((g) =>
+        g.options
+          .filter((o) => !o.chosen)
+          .map((o) => ({
+            title: o.title,
+            reason: o.bodyText,
+            groupTitle: g.title,
+            line: o.line,
+          })),
+      ),
       pendingCount: isProduction ? 0 : item.feedback.pending.length,
       resolvedCount: isProduction ? 0 : item.feedback.resolved.length,
       threads: isProduction ? [] : item.feedback.threads,
@@ -623,6 +636,23 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                 const urlStr = req.url ?? '/';
                 const reqUrl = new URL(urlStr, 'http://localhost');
 
+                const prefixedLlmsPath = prefixBase('/llms.txt', cachedBaseUrl);
+                if (reqUrl.pathname === '/llms.txt' || reqUrl.pathname === prefixedLlmsPath) {
+                  try {
+                    const project = await loadProject(siteRoot);
+                    const llmsTxt = buildLlmsIndexMarkdown(project, docloopMode, options.repo);
+                    res.statusCode = 200;
+                    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+                    res.setHeader('Cache-Control', 'no-cache');
+                    res.end(llmsTxt);
+                    return;
+                  } catch (err) {
+                    res.statusCode = 500;
+                    res.end(String(err));
+                    return;
+                  }
+                }
+
                 const prefixedFeedbackPath = prefixBase('/__docloop/feedback', cachedBaseUrl);
                 if (reqUrl.pathname !== '/__docloop/feedback' && reqUrl.pathname !== prefixedFeedbackPath) {
                   return next();
@@ -677,12 +707,22 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                     const text = typeof payload.text === 'string' ? payload.text.trim() : '';
                     const choice = typeof payload.choice === 'string' ? payload.choice.trim() : undefined;
                     const quote = typeof payload.quote === 'string' ? payload.quote.trim() : undefined;
+                    let stance: FeedbackStance | undefined;
+                    if (payload.stance !== undefined && payload.stance !== null && payload.stance !== '') {
+                      if (
+                        typeof payload.stance !== 'string' ||
+                        !(FEEDBACK_STANCES as readonly string[]).includes(payload.stance)
+                      ) {
+                        return sendJson(res, 400, { error: 'Invalid stance value' });
+                      }
+                      stance = payload.stance as FeedbackStance;
+                    }
 
                     if (!kind || !anchor) {
                       return sendJson(res, 400, { error: 'Missing required fields: kind, anchor' });
                     }
-                    if (kind === 'comment' && !text) {
-                      return sendJson(res, 400, { error: 'Comment text cannot be empty' });
+                    if (kind === 'comment' && !text && !stance) {
+                      return sendJson(res, 400, { error: 'Comment text or stance cannot both be empty' });
                     }
                     if (kind === 'answer' && !choice) {
                       return sendJson(res, 400, { error: 'Answer must include a choice' });
@@ -694,6 +734,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       anchor,
                       kind,
                       choice,
+                      stance,
                       text,
                       quote: quote || undefined,
                       seen,
@@ -725,7 +766,8 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
             },
 
             'astro:build:done': async ({ dir }) => {
-              const outTokensPath = path.join(fileURLToPath(dir), 'docloop/tokens.css');
+              const outDir = fileURLToPath(dir);
+              const outTokensPath = path.join(outDir, 'docloop/tokens.css');
               if (fsSync.existsSync(resolvedTheme.tokensPath)) {
                 const tokensCss = await fs.readFile(resolvedTheme.tokensPath, 'utf8');
                 const kitCss = fsSync.existsSync(kitCssPath)
@@ -735,6 +777,10 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                 await fs.mkdir(path.dirname(outTokensPath), { recursive: true });
                 await fs.writeFile(outTokensPath, css, 'utf8');
               }
+
+              const project = await loadProject(setupSiteRoot);
+              const llmsTxt = buildLlmsIndexMarkdown(project, docloopMode, options.repo);
+              await fs.writeFile(path.join(outDir, 'llms.txt'), llmsTxt, 'utf8');
             },
           },
         };

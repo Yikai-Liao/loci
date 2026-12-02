@@ -67,6 +67,9 @@ const decisionHrefById = new Map(
     .map((d) => [d.id, `${docHref(d.doc)}#${encodeURIComponent(d.id)}`]),
 );
 const hasSupersedes = decisions.some((d) => Boolean(d.supersedes));
+const docsWithRejectedOptions = snapshot.docs.filter(
+  (d) => Array.isArray(d.rejectedOptions) && d.rejectedOptions.length > 0,
+);
 
 function statusBadgeText(status: string): string {
   if (isEn) return status;
@@ -316,6 +319,40 @@ function decisionStatusText(status: string): string {
           ))}
         </tbody>
       </table>
+    </div>
+  )}
+
+  {docsWithRejectedOptions.length > 0 && (
+    <div class="docloop-desk-rejected">
+      <h3>{isEn ? 'Rejected Alternatives' : '已否决备选方案'}</h3>
+      <div class="docloop-desk-table-wrap">
+        <table class="docloop-desk-table">
+          <thead>
+            <tr>
+              <th>{isEn ? 'Option' : '方案'}</th>
+              <th>{isEn ? 'Status' : '状态'}</th>
+              <th>{isEn ? 'Rationale / Trade-off' : '理由与取舍说明'}</th>
+              <th>{isEn ? 'Document' : '所在文档'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {docsWithRejectedOptions.flatMap((doc) =>
+              doc.rejectedOptions.map((opt) => (
+                <tr>
+                  <td><strong>{opt.title}</strong></td>
+                  <td>
+                    <span class="docloop-status-pill docloop-status-pill--superseded">
+                      {isEn ? 'Rejected' : '已否决'}
+                    </span>
+                  </td>
+                  <td>{opt.reason || '—'}</td>
+                  <td><a href={docHref(doc.id)}>{doc.title}</a></td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   )}
 

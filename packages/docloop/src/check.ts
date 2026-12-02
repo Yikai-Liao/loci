@@ -294,6 +294,21 @@ export async function checkProject(
       }
     }
 
+    // 6b. ::::options chosen check on stable docs (ITEM D2)
+    if (doc.frontmatter.status === 'stable') {
+      for (const group of doc.optionsGroups) {
+        if (!group.hasChosen) {
+          issues.push({
+            severity: 'warning',
+            rule: 'options/no-chosen',
+            doc: doc.id,
+            line: group.line,
+            message: `status=stable 的文档中 ::::options${group.title ? `[${group.title}]` : ''} 未标记任何 {chosen} 选项，请标出选定方案并保留被否决项理由。`,
+          });
+        }
+      }
+    }
+
     // 7. :::decision rules (driven by vocabulary values)
     const allowedDecisionStatuses = new Set(
       vocabulary.byName.get('decision')?.attrs.find((a) => a.name === 'status')?.values ?? [

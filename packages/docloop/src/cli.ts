@@ -15,6 +15,7 @@ import { findRepoRoot, loadProject, resolveSiteRoot } from './project.js';
 import { checkProject } from './check.js';
 import { promoteDoc } from './promote.js';
 import { BUILTIN_THEMES, isBuiltinTheme } from './theme-contract.js';
+import { buildLlmsIndexMarkdown, queryContextForFile } from './context.js';
 import {
   DIRECTIVE_BY_NAME,
   STARLIGHT_ASIDE_NAMES,
@@ -81,6 +82,8 @@ function printHelp(): void {
   docloop resolve <feedback-id> [--note "..."]   标记某条反馈为已处理（追加 resolve 事件）
   docloop check [--json]                         检查指令完整性、legacy 遗留与草稿寿命
   docloop promote <doc-id> [--to <new-path>]     门禁通过后将草稿升为 stable（传入 --to 时同时迁移路径）
+  docloop context [--for <file>] [--json] [--dir <dir>]
+                                                 输出文档上下文索引，或查询某源码文件的关联设计/淘汰告警
   docloop components [--json] [--dir <dir>]      输出当前项目完整组件词表（核心 + 自定义）
   docloop component new <name> [--kind container|leaf] [--dir <dir>]
                                                  生成自定义指令组件骨架
@@ -437,6 +440,7 @@ async function cmdFeedback(
       headingText?: string;
       kind: string;
       choice?: string;
+      stance?: string;
       text: string;
       quote?: string;
       seen?: string;
@@ -468,6 +472,7 @@ async function cmdFeedback(
           headingMap.get(item.anchor) ?? askMap.get(item.anchor) ?? decMap.get(item.anchor),
         kind: item.kind,
         choice: item.choice,
+        stance: item.stance,
         text: item.text,
         quote: item.quote,
         seen: item.seen,
@@ -494,6 +499,7 @@ async function cmdFeedback(
         anchor: item.anchor,
         kind: item.kind,
         choice: item.choice,
+        stance: item.stance,
         text: item.text,
         quote: item.quote,
         seen: item.seen,
@@ -526,6 +532,17 @@ async function cmdFeedback(
       const anchorCtx = item.headingText ? `${item.headingText} (#${item.anchor})` : `#${item.anchor}`;
       console.log(`- **\`${item.id}\`** · ${item.kind}${statusTag}${orphanTag}${staleTag} @ ${anchorCtx}`);
       if (item.choice) console.log(`  - 选择：${item.choice}`);
+      if (item.stance) {
+        const stanceLabel =
+          item.stance === 'agree'
+            ? '同意 (agree)'
+            : item.stance === 'push-back'
+              ? '反对 (push-back)'
+              : item.stance === 'need-proof'
+                ? '要证据 (need-proof)'
+                : item.stance;
+        console.log(`  - 立场：${stanceLabel}`);
+      }
       if (item.quote) console.log(`  - 引用：> ${item.quote}`);
       if (item.text) console.log(`  - 内容：${item.text}`);
       if (item.stale && item.seen !== undefined && item.current !== undefined) {
@@ -726,6 +743,72 @@ async function cmdTheme(
 
 const COMPONENT_NAME_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
+async function cmdContext(flags: Record<string, string | boolean>, cwd: string): Promise<number> {
+  const siteRoot = await resolveSiteRoot(getStringFlag(flags, 'dir'), cwd);
+  const project = await loadProject(siteRoot);
+  const forFile = getStringFlag(flags, 'for');
+  const asJson = Boolean(flags.json);
+
+  if (!forFile) {
+    if (asJson) {
+      console.log(
+        JSON.stringify(
+          {
+            siteRoot: project.siteRoot,
+            repoRoot: project.repoRoot,
+            docs: project.docs.map((item) => ({
+              id: item.doc.id,
+              title: String(item.doc.rawFrontmatter.title ?? item.doc.id),
+              description: item.doc.rawFrontmatter.description
+                ? String(item.doc.rawFrontmatter.description)
+                : undefined,
+              status: item.doc.frontmatter.status,
+              kind: item.doc.frontmatter.kind,
+              docPath: path.relative(project.repoRoot, item.filePath).replace(/\\/g, '/'),
+              decisions: item.doc.decisions.map((d) => d.id).filter(Boolean),
+              code: item.doc.frontmatter.code ?? [],
+            })),
+          },
+          null,
+          2,
+        ),
+      );
+      return 0;
+    }
+    console.log(buildLlmsIndexMarkdown(project, 'preview'));
+    return 0;
+  }
+
+  const result = queryContextForFile(project, forFile, cwd);
+  if (asJson) {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
+  console.log(`# 文档上下文查询：\`${result.file}\`\n`);
+  if (result.retiresWarnings.length > 0) {
+    for (const w of result.retiresWarnings) {
+      console.log(`⚠ ${w.message}`);
+    }
+    console.log('');
+  }
+  if (result.matches.length === 0) {
+    console.log('未找到直接覆盖该文件的 `code` glob 或 `::code` 文档引用。');
+    return 0;
+  }
+  for (const match of result.matches) {
+    console.log(`- **${match.title}** (\`${match.docPath}\` · ${match.status})`);
+    if (match.matchedByCodeGlobs.length > 0) {
+      console.log(`  - \`code\` 映射：${match.matchedByCodeGlobs.map((g) => `\`${g}\``).join(', ')}`);
+    }
+    for (const ref of match.matchedByCodeDirectives) {
+      const loc = ref.region ? `region="${ref.region}"` : ref.lines ? `lines="${ref.lines}"` : '整文件';
+      console.log(`  - \`::code\` 引用（${loc}，第 ${ref.line} 行）${ref.caption ? `：${ref.caption}` : ''}`);
+    }
+  }
+  return 0;
+}
+
 async function cmdComponents(flags: Record<string, string | boolean>, cwd: string): Promise<number> {
   const siteRoot = await resolveSiteRoot(getStringFlag(flags, 'dir'), cwd);
   const vocabulary = await loadVocabulary(siteRoot);
@@ -895,6 +978,8 @@ export async function runCli(argv: string[], cwd = process.cwd()): Promise<numbe
       return cmdCheck(flags, cwd);
     case 'promote':
       return cmdPromote(positionals, flags, cwd);
+    case 'context':
+      return cmdContext(flags, cwd);
     case 'components':
       return cmdComponents(flags, cwd);
     case 'component':

@@ -11,6 +11,9 @@ export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 export const FEEDBACK_AUTHORS = ['reviewer', 'agent'] as const;
 export type FeedbackAuthor = (typeof FEEDBACK_AUTHORS)[number];
 
+export const FEEDBACK_STANCES = ['agree', 'push-back', 'need-proof'] as const;
+export type FeedbackStance = (typeof FEEDBACK_STANCES)[number];
+
 export const DOC_EXTENSIONS_RE = /\.(md|mdx|markdown|mdown|mkdn|mkd|mdwn)$/i;
 
 export const feedbackEventSchema = z.object({
@@ -20,6 +23,7 @@ export const feedbackEventSchema = z.object({
   anchor: z.string().min(1),
   kind: z.enum(FEEDBACK_KINDS),
   choice: z.string().optional(),
+  stance: z.enum(FEEDBACK_STANCES).optional(),
   text: z.string(),
   quote: z.string().optional(),
   seen: z.string().optional(),
@@ -34,6 +38,7 @@ export interface NewFeedbackInput {
   anchor: string;
   kind: FeedbackKind;
   choice?: string;
+  stance?: FeedbackStance;
   text: string;
   quote?: string;
   seen?: string;
@@ -48,6 +53,7 @@ export interface FeedbackThread {
   anchor: string;
   kind: 'comment' | 'answer';
   choice?: string;
+  stance?: FeedbackStance;
   text: string;
   quote?: string;
   seen?: string;
@@ -204,6 +210,7 @@ export function foldFeedback(
         anchor: ev.anchor,
         kind: ev.kind,
         choice: ev.choice,
+        stance: ev.stance,
         text: ev.text,
         quote: ev.quote,
         seen: ev.seen,
@@ -326,6 +333,7 @@ export async function appendFeedbackEvent(
     anchor: input.anchor,
     kind: input.kind,
     choice: input.choice,
+    stance: input.stance,
     text: input.text,
     quote: input.quote,
     seen: input.seen,

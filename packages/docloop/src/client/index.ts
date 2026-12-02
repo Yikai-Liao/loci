@@ -1,3 +1,5 @@
+type FeedbackStance = 'agree' | 'push-back' | 'need-proof';
+
 interface FeedbackThread {
   id: string;
   ts: string;
@@ -5,6 +7,7 @@ interface FeedbackThread {
   anchor: string;
   kind: 'comment' | 'answer';
   choice?: string;
+  stance?: FeedbackStance;
   text: string;
   quote?: string;
   author: 'reviewer' | 'agent';
@@ -60,13 +63,35 @@ function isEnLocale(locale: string | undefined): boolean {
   return (locale ?? document.documentElement.lang ?? '').toLowerCase().startsWith('en');
 }
 
+function formatStanceLabel(stance: FeedbackStance | undefined, isEn: boolean): string {
+  if (!stance) return '';
+  if (isEn) {
+    switch (stance) {
+      case 'agree':
+        return 'Agree';
+      case 'push-back':
+        return 'Push back';
+      case 'need-proof':
+        return 'Need proof';
+    }
+  }
+  switch (stance) {
+    case 'agree':
+      return '同意';
+    case 'push-back':
+      return '反对';
+    case 'need-proof':
+      return '要证据';
+  }
+}
+
 function buildLabels(isEn: boolean) {
   return isEn
     ? {
         commentBtn: '✎ Note',
         commentsCount: (n: number) => `${n} note${n > 1 ? 's' : ''}`,
         quoteLabel: 'Quoted text',
-        placeholder: 'Jot your review note, concern, or suggestion…',
+        placeholder: 'Jot your review note, concern, or suggestion (optional if stance selected)…',
         submitComment: 'Submit Feedback',
         copyMd: 'Copy as Markdown',
         copied: 'Copied',
@@ -76,7 +101,12 @@ function buildLabels(isEn: boolean) {
         recommended: '★ Recommended',
         askPlaceholder: 'Jot down your rationale on the scratchpad…',
         chooseFirst: 'Select an option first.',
-        enterComment: 'Please write feedback text first.',
+        enterComment: 'Please pick a stance or write feedback text first.',
+        stances: [
+          { value: 'agree' as const, label: 'Agree' },
+          { value: 'push-back' as const, label: 'Push back' },
+          { value: 'need-proof' as const, label: 'Need proof' },
+        ],
         openBadge: 'Open',
         resolvedBadge: '✓ Resolved',
         orphanBadge: 'Orphaned anchor',
@@ -97,7 +127,7 @@ function buildLabels(isEn: boolean) {
         commentBtn: '✎ 贴便利贴',
         commentsCount: (n: number) => `${n} 条反馈`,
         quoteLabel: '引用原文',
-        placeholder: '在便利贴写下你的评审意见、担忧或修改建议…',
+        placeholder: '在便利贴写下你的评审意见、担忧或修改建议（若已选立场可留空）…',
         submitComment: '提交批注',
         copyMd: '复制为 Markdown',
         copied: '已复制',
@@ -107,7 +137,12 @@ function buildLabels(isEn: boolean) {
         recommended: '★ 推荐',
         askPlaceholder: '在草稿本写下你的想法（可选）…',
         chooseFirst: '请先选择一个方案。',
-        enterComment: '请先填写批注内容。',
+        enterComment: '请至少选择一个快捷立场或填写批注内容。',
+        stances: [
+          { value: 'agree' as const, label: '同意' },
+          { value: 'push-back' as const, label: '反对' },
+          { value: 'need-proof' as const, label: '要证据' },
+        ],
         openBadge: '📌 待处理',
         resolvedBadge: '✓ 已核销',
         orphanBadge: '锚点已漂移',
@@ -171,6 +206,7 @@ class FeedbackStore {
     anchor: string;
     kind: 'comment' | 'answer';
     choice?: string;
+    stance?: FeedbackStance;
     text: string;
     quote?: string;
   }): Promise<boolean> {
@@ -210,6 +246,7 @@ function formatSingleMarkdown(opts: {
   anchor: string;
   quote?: string;
   choice?: string;
+  stance?: FeedbackStance;
   text: string;
 }): string {
   const parts: string[] = [];
@@ -217,6 +254,7 @@ function formatSingleMarkdown(opts: {
   parts.push(`### Feedback @ [${label}](${formatAnchorUrl(opts.anchor)})`);
   if (opts.quote) parts.push(`> ${opts.quote.replace(/\n/g, '\n> ')}`);
   if (opts.choice) parts.push(`- **Choice**: ${opts.choice}`);
+  if (opts.stance) parts.push(`- **Stance**: ${formatStanceLabel(opts.stance, false)} (${opts.stance})`);
   if (opts.text) parts.push(`- **Note**: ${opts.text}`);
   return parts.join('\n');
 }
@@ -228,8 +266,10 @@ function formatAllPendingMarkdown(docId: string | null, threads: FeedbackThread[
   const items = pending.map((t, idx) => {
     const lines: string[] = [];
     const orphanFlag = t.orphaned ? ' [ORPHANED 锚点已失效]' : '';
-    lines.push(`${idx + 1}. **\`${t.id}\`** (${t.kind}) @ \`#${t.anchor}\`${orphanFlag}`);
+    const stanceTag = t.stance ? ` [${formatStanceLabel(t.stance, false)}]` : '';
+    lines.push(`${idx + 1}. **\`${t.id}\`** (${t.kind}${stanceTag}) @ \`#${t.anchor}\`${orphanFlag}`);
     if (t.choice) lines.push(`   - 选择：${t.choice}`);
+    if (t.stance) lines.push(`   - 立场：${formatStanceLabel(t.stance, false)} (${t.stance})`);
     if (t.quote) lines.push(`   - 引用：> ${t.quote}`);
     if (t.text) lines.push(`   - 反馈：${t.text}`);
     return lines.join('\n');
@@ -349,6 +389,13 @@ function renderThreadNodes(
       staleBadge.className = 'docloop-thread__badge docloop-thread__badge--stale';
       staleBadge.textContent = labels.staleBadge;
       meta.appendChild(staleBadge);
+    }
+
+    if (t.stance) {
+      const stanceBadge = document.createElement('span');
+      stanceBadge.className = `docloop-thread__badge docloop-thread__stance docloop-thread__stance--${t.stance}`;
+      stanceBadge.textContent = formatStanceLabel(t.stance, isEnLocale(activeStore?.pageData.locale));
+      meta.appendChild(stanceBadge);
     }
 
     const idSpan = document.createElement('span');
@@ -871,6 +918,29 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
         composer.appendChild(qEl);
       }
 
+      const stanceBar = document.createElement('div');
+      stanceBar.className = 'docloop-stance-bar';
+      let selectedStance: FeedbackStance | undefined;
+      const stanceButtons: HTMLButtonElement[] = [];
+
+      for (const st of labels.stances) {
+        const sBtn = document.createElement('button');
+        sBtn.type = 'button';
+        sBtn.className = `docloop-stance-btn docloop-stance-btn--${st.value}`;
+        sBtn.dataset.stance = st.value;
+        sBtn.setAttribute('aria-pressed', 'false');
+        sBtn.textContent = st.label;
+        sBtn.addEventListener('click', () => {
+          selectedStance = selectedStance === st.value ? undefined : st.value;
+          for (const b of stanceButtons) {
+            b.setAttribute('aria-pressed', String(b.dataset.stance === selectedStance));
+          }
+        });
+        stanceButtons.push(sBtn);
+        stanceBar.appendChild(sBtn);
+      }
+      composer.appendChild(stanceBar);
+
       const ta = document.createElement('textarea');
       ta.placeholder = labels.placeholder;
       composer.appendChild(ta);
@@ -887,7 +957,7 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
         submitBtn.textContent = labels.submitComment;
         submitBtn.addEventListener('click', async () => {
           const text = ta.value.trim();
-          if (!text) {
+          if (!text && !selectedStance) {
             statusSpan.textContent = labels.enterComment;
             return;
           }
@@ -896,6 +966,7 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
             await store.submit({
               anchor: target.anchor,
               kind: 'comment',
+              stance: selectedStance,
               text,
               quote: quote || undefined,
             });
@@ -917,6 +988,7 @@ function attachAnchorCommentControls(store: FeedbackStore): void {
           docId: store.pageData.docId,
           anchor: target.anchor,
           quote: quote || undefined,
+          stance: selectedStance,
           text: ta.value.trim(),
         });
         void copyText(md, copyBtn, labels.copied);
@@ -1105,6 +1177,13 @@ function attachReviewPanel(store: FeedbackStore): void {
         staleBadge.className = 'docloop-thread__badge docloop-thread__badge--stale';
         staleBadge.textContent = labels.staleBadge;
         meta.appendChild(staleBadge);
+      }
+
+      if (t.stance) {
+        const stanceBadge = document.createElement('span');
+        stanceBadge.className = `docloop-thread__badge docloop-thread__stance docloop-thread__stance--${t.stance}`;
+        stanceBadge.textContent = formatStanceLabel(t.stance, isEnLocale(store.pageData.locale));
+        meta.appendChild(stanceBadge);
       }
 
       const idSpan = document.createElement('span');

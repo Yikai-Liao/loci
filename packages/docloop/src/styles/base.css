@@ -995,6 +995,74 @@ body:has(.docloop-panel-drawer:not([hidden])) .sl-markdown-content > .docloop-th
   margin-top: 0.6rem;
 }
 
+.docloop-stance-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.55rem;
+}
+
+.docloop-stance-btn {
+  padding: 0.16rem 0.62rem;
+  border: 1.5px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-pill);
+  background: var(--dl-paper);
+  color: var(--dl-ink-soft);
+  font-family: var(--dl-font-sans);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.docloop-stance-btn[aria-pressed='true'].docloop-stance-btn--agree {
+  border-color: var(--dl-success);
+  background: var(--dl-success-soft);
+  color: var(--dl-success);
+}
+
+.docloop-stance-btn[aria-pressed='true'].docloop-stance-btn--push-back {
+  border-color: var(--dl-danger);
+  background: var(--dl-danger-soft);
+  color: var(--dl-danger);
+}
+
+.docloop-stance-btn[aria-pressed='true'].docloop-stance-btn--need-proof {
+  border-color: var(--dl-accent);
+  background: var(--dl-accent-soft);
+  color: var(--dl-accent);
+}
+
+.docloop-thread__stance {
+  padding: 0.02rem 0.42rem;
+  border-radius: var(--dl-radius-pill);
+  border: 1px solid currentColor;
+}
+
+.docloop-thread__stance--agree { color: var(--dl-success); background: var(--dl-success-soft); }
+.docloop-thread__stance--push-back { color: var(--dl-danger); background: var(--dl-danger-soft); }
+.docloop-thread__stance--need-proof { color: var(--dl-accent); background: var(--dl-accent-soft); }
+
+/* D4: Native <details><summary> progressive disclosure inside docs */
+.sl-markdown-content details:not(.docloop-agent) {
+  margin: var(--dl-space-block) 0;
+  padding: 0.65rem 0.95rem;
+  border: var(--dl-border-width, 1px) solid var(--dl-border);
+  border-radius: var(--dl-radius-box, var(--dl-radius-sm));
+  background: var(--dl-surface);
+}
+
+.sl-markdown-content details:not(.docloop-agent) > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--dl-ink);
+}
+
+.sl-markdown-content details:not(.docloop-agent)[open] > summary {
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.55rem;
+  border-bottom: 1px solid var(--dl-border);
+}
+
 /* Review drawer & floating trigger */
 .docloop-panel-fab {
   position: fixed;

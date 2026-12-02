@@ -42,6 +42,20 @@ export interface DocDecision {
   line: number;
 }
 
+export interface DocOptionItem {
+  title: string;
+  chosen: boolean;
+  bodyText: string;
+  line: number;
+}
+
+export interface DocOptionsGroup {
+  title: string;
+  line: number;
+  options: DocOptionItem[];
+  hasChosen: boolean;
+}
+
 export interface DocEmbed {
   summary: string;
   src?: string;
@@ -103,6 +117,7 @@ export interface ParsedDoc {
   blocks: DocBlock[];
   unknownDirectives: DocUnknownDirective[];
   asks: DocAsk[];
+  optionsGroups: DocOptionsGroup[];
   decisions: DocDecision[];
   embeds: DocEmbed[];
   files: DocFileRef[];
@@ -386,6 +401,7 @@ export function parseDoc(
   const blocks: DocBlock[] = [];
   const unknownDirectives: DocUnknownDirective[] = [];
   const asks: DocAsk[] = [];
+  const optionsGroups: DocOptionsGroup[] = [];
   const decisions: DocDecision[] = [];
   const embeds: DocEmbed[] = [];
   const files: DocFileRef[] = [];
@@ -494,6 +510,39 @@ export function parseDoc(
         line,
         options: parseAskOptions(bodyChildren),
       });
+    } else if (node.name === 'options') {
+      const options: DocOptionItem[] = [];
+      for (const child of bodyChildren) {
+        visit(child, (inner) => {
+          if (!isDirectiveNode(inner) || inner.type !== 'containerDirective' || inner.name !== 'option') {
+            return;
+          }
+          const innerAttrs = inner.attributes ?? {};
+          const chosenVal = innerAttrs.chosen;
+          const chosen =
+            chosenVal !== undefined &&
+            chosenVal !== null &&
+            String(chosenVal).trim().toLowerCase() !== 'false';
+          const { label: optTitle, bodyChildren: optBody } = extractDirectiveLabel(inner);
+          const bodyText = optBody
+            .map((c) => toString(c))
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          options.push({
+            title: optTitle,
+            chosen,
+            bodyText,
+            line: inner.position?.start?.line ?? line,
+          });
+        });
+      }
+      optionsGroups.push({
+        title: label,
+        line,
+        options,
+        hasChosen: options.some((o) => o.chosen),
+      });
     } else if (node.name === 'decision') {
       const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : undefined;
       if (id) {
@@ -587,6 +636,7 @@ export function parseDoc(
     blocks,
     unknownDirectives,
     asks,
+    optionsGroups,
     decisions,
     embeds,
     files,
