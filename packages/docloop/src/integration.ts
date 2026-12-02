@@ -651,6 +651,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       return sendJson(res, 400, { error: 'Answer must include a choice' });
                     }
 
+                    const seen = single.loaded.doc.anchorSections.get(anchor);
                     const event = await appendFeedbackEvent(single.feedbackDir, {
                       doc: docId,
                       anchor,
@@ -658,6 +659,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       choice,
                       text,
                       quote: quote || undefined,
+                      seen,
                       author: 'reviewer',
                     });
 
@@ -668,6 +670,7 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                       single.feedbackDir,
                       docId,
                       single.loaded.doc.anchors,
+                      single.loaded.doc.anchorSections,
                     );
                     return sendJson(res, 201, { event, folded });
                   }

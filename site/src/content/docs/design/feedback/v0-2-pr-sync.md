@@ -10,9 +10,10 @@ code:
 ---
 
 :::tldr
-- **结论**：通过 CLI `docloop sync-pr`（配可选 GitHub Action）<mark>单向拉取 PR Review 评论并追加进 JSONL 日志</mark>，保持单仓唯一事实源。
-- **需拍板**：请直接跳至下方拍板 **[PR 评论同步的默认触发时机](#sync-trigger)**（`#sync-trigger`）。
-- **代价**：若启用自动 Action 需配置 `GITHUB_TOKEN` 权限，且同步为单向（不自动回写 PR 评论）。
+- **判断**：通过 CLI `docloop sync-pr`（配可选 GitHub Action）<mark>单向拉取 PR Review 评论并追加进 JSONL 日志</mark>，保持单仓唯一事实源。
+- **证据**：现有本地 `.docloop/feedback/*.jsonl` 已验证多人/Agent 追加零 `.md` 合并冲突，GitHub PR 评论 API 可直接读取评论锚点链接与引用正文。
+- **推翻条件**：若团队普遍要求在 GitHub PR UI 内直接点选并自动触发本地/CI 即时改写代码（而无法接受本地按需 `sync-pr` 的延迟），则应推翻 CLI 拉取方案、升级为受控 GitHub App。
+- **需拍板**：请直接跳至下方拍板 **[PR 评论同步的默认触发时机](#sync-trigger)**（`#sync-trigger`）；**代价**：启用自动 Action 需配置 `GITHUB_TOKEN` 写权限且同步保持单向。
 :::
 
 ## 同步链路

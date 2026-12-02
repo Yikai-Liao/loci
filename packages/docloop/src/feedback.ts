@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { z } from 'zod/v4';
+import { capSectionSnapshot, normalizeSectionWhitespace } from './doc-model.js';
 
 export const FEEDBACK_KINDS = ['comment', 'answer', 'resolve'] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
@@ -21,6 +22,7 @@ export const feedbackEventSchema = z.object({
   choice: z.string().optional(),
   text: z.string(),
   quote: z.string().optional(),
+  seen: z.string().optional(),
   ref: z.string().optional(),
   author: z.enum(FEEDBACK_AUTHORS),
 });
@@ -34,6 +36,7 @@ export interface NewFeedbackInput {
   choice?: string;
   text: string;
   quote?: string;
+  seen?: string;
   ref?: string;
   author?: FeedbackAuthor;
 }
@@ -47,9 +50,11 @@ export interface FeedbackThread {
   choice?: string;
   text: string;
   quote?: string;
+  seen?: string;
   author: FeedbackAuthor;
   status: 'open' | 'resolved';
   orphaned: boolean;
+  stale: boolean;
   resolution?: {
     id: string;
     ts: string;
@@ -176,12 +181,22 @@ export function foldFeedback(
   doc: string,
   events: FeedbackEvent[],
   validAnchors?: ReadonlySet<string>,
+  currentSections?: ReadonlyMap<string, string>,
 ): FoldedFeedback {
   const threadMap = new Map<string, FeedbackThread>();
   const threads: FeedbackThread[] = [];
 
   for (const ev of events) {
     if (ev.kind === 'comment' || ev.kind === 'answer') {
+      const orphaned = validAnchors ? !validAnchors.has(ev.anchor) : false;
+      const currentRaw = !orphaned ? currentSections?.get(ev.anchor) : undefined;
+      const stale = Boolean(
+        ev.seen !== undefined &&
+          !orphaned &&
+          currentRaw !== undefined &&
+          normalizeSectionWhitespace(capSectionSnapshot(currentRaw)) !==
+            normalizeSectionWhitespace(ev.seen),
+      );
       const thread: FeedbackThread = {
         id: ev.id,
         ts: ev.ts,
@@ -191,9 +206,11 @@ export function foldFeedback(
         choice: ev.choice,
         text: ev.text,
         quote: ev.quote,
+        seen: ev.seen,
         author: ev.author,
         status: 'open',
-        orphaned: validAnchors ? !validAnchors.has(ev.anchor) : false,
+        orphaned,
+        stale,
       };
       threadMap.set(thread.id, thread);
       threads.push(thread);
@@ -201,6 +218,7 @@ export function foldFeedback(
       if (ev.ref && threadMap.has(ev.ref)) {
         const target = threadMap.get(ev.ref)!;
         target.status = 'resolved';
+        target.stale = false;
         target.resolution = {
           id: ev.id,
           ts: ev.ts,
@@ -276,6 +294,7 @@ export async function readDocFeedback(
   feedbackDir: string,
   docId: string,
   validAnchors?: ReadonlySet<string>,
+  currentSections?: ReadonlyMap<string, string>,
 ): Promise<FoldedFeedback & { errors: string[] }> {
   const logPath = resolveFeedbackLogPath(feedbackDir, docId);
   await assertSafePathWithinRoot(feedbackDir, logPath);
@@ -286,10 +305,10 @@ export async function readDocFeedback(
     }
     const raw = await fs.readFile(logPath, 'utf8');
     const { events, errors } = parseFeedbackJsonl(raw);
-    return { ...foldFeedback(docId, events, validAnchors), errors };
+    return { ...foldFeedback(docId, events, validAnchors, currentSections), errors };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      return { ...foldFeedback(docId, [], validAnchors), errors: [] };
+      return { ...foldFeedback(docId, [], validAnchors, currentSections), errors: [] };
     }
     throw err;
   }
@@ -309,6 +328,7 @@ export async function appendFeedbackEvent(
     choice: input.choice,
     text: input.text,
     quote: input.quote,
+    seen: input.seen,
     ref: input.ref,
     author: input.author ?? (input.kind === 'resolve' ? 'agent' : 'reviewer'),
   });

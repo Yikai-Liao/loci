@@ -346,6 +346,76 @@ async function cmdNew(
   return 0;
 }
 
+function formatCompactLineDiff(seen: string, current: string, maxOps = 24): string {
+  const a = seen.replace(/\r\n/g, '\n').split('\n');
+  const b = current.replace(/\r\n/g, '\n').split('\n');
+  const m = a.length;
+  const n = b.length;
+
+  // LCS matrix for compact diff; fallback to full before/after if unusually large
+  if (m * n > 20000) {
+    const out = [
+      ...a.slice(0, 8).map((l) => `- ${l}`),
+      ...(a.length > 8 ? ['  ...'] : []),
+      ...b.slice(0, 8).map((l) => `+ ${l}`),
+      ...(b.length > 8 ? ['  ...'] : []),
+    ];
+    return out.join('\n');
+  }
+
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] =
+        a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+
+  const ops: Array<{ type: ' ' | '-' | '+'; line: string }> = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      ops.push({ type: ' ', line: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ type: '-', line: a[i] });
+      i++;
+    } else {
+      ops.push({ type: '+', line: b[j] });
+      j++;
+    }
+  }
+  while (i < m) ops.push({ type: '-', line: a[i++] });
+  while (j < n) ops.push({ type: '+', line: b[j++] });
+
+  const changedIdx = new Set<number>();
+  for (let idx = 0; idx < ops.length; idx++) {
+    if (ops[idx].type !== ' ') {
+      if (idx > 0) changedIdx.add(idx - 1);
+      changedIdx.add(idx);
+      if (idx + 1 < ops.length) changedIdx.add(idx + 1);
+    }
+  }
+
+  const lines: string[] = [];
+  let prevIncluded = -1;
+  for (let idx = 0; idx < ops.length; idx++) {
+    if (!changedIdx.has(idx)) continue;
+    if (prevIncluded !== -1 && idx - prevIncluded > 1) {
+      lines.push('@@ ... @@');
+    }
+    lines.push(`${ops[idx].type} ${ops[idx].line}`);
+    prevIncluded = idx;
+    if (lines.length >= maxOps) {
+      lines.push('... (diff truncated)');
+      break;
+    }
+  }
+  return lines.join('\n');
+}
+
 async function cmdFeedback(
   positionals: string[],
   flags: Record<string, string | boolean>,
@@ -369,9 +439,12 @@ async function cmdFeedback(
       choice?: string;
       text: string;
       quote?: string;
+      seen?: string;
+      current?: string;
       author: string;
       status: string;
       orphaned: boolean;
+      stale: boolean;
       resolution?: { id: string; ts: string; text: string; author: string };
     }>;
   }> = [];
@@ -397,9 +470,12 @@ async function cmdFeedback(
         choice: item.choice,
         text: item.text,
         quote: item.quote,
+        seen: item.seen,
+        current: loaded.doc.anchorSections.get(item.anchor),
         author: item.author,
         status: item.status,
         orphaned: item.orphaned,
+        stale: item.stale,
         resolution: item.resolution,
       })),
     });
@@ -420,9 +496,12 @@ async function cmdFeedback(
         choice: item.choice,
         text: item.text,
         quote: item.quote,
+        seen: item.seen,
+        current: undefined,
         author: item.author,
         status: item.status,
         orphaned: true,
+        stale: false,
         resolution: item.resolution,
       })),
     });
@@ -442,12 +521,24 @@ async function cmdFeedback(
     console.log(`## ${group.title} (\`${group.doc}\`)\n`);
     for (const item of group.items) {
       const orphanTag = item.orphaned ? ' **[ORPHANED 锚点已失效]**' : '';
+      const staleTag = item.stale ? ' **[内容已改动]**' : '';
       const statusTag = item.status === 'resolved' ? ' [已解决]' : '';
       const anchorCtx = item.headingText ? `${item.headingText} (#${item.anchor})` : `#${item.anchor}`;
-      console.log(`- **\`${item.id}\`** · ${item.kind}${statusTag}${orphanTag} @ ${anchorCtx}`);
+      console.log(`- **\`${item.id}\`** · ${item.kind}${statusTag}${orphanTag}${staleTag} @ ${anchorCtx}`);
       if (item.choice) console.log(`  - 选择：${item.choice}`);
       if (item.quote) console.log(`  - 引用：> ${item.quote}`);
       if (item.text) console.log(`  - 内容：${item.text}`);
+      if (item.stale && item.seen !== undefined && item.current !== undefined) {
+        const diff = formatCompactLineDiff(item.seen, item.current);
+        if (diff) {
+          console.log('  - 章节变更（提交时 → 当前）：');
+          console.log('    ```diff');
+          for (const dline of diff.split('\n')) {
+            console.log(`    ${dline}`);
+          }
+          console.log('    ```');
+        }
+      }
       if (item.resolution) {
         console.log(`  - 处理结论（${item.resolution.author}）：${item.resolution.text}`);
       }

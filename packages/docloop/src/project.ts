@@ -104,7 +104,12 @@ export async function loadSingleDoc(
       const raw = await fs.readFile(candidate, 'utf8');
       const relPath = path.relative(docsDir, candidate).replace(/\\/g, '/');
       const parsed = parseDoc(raw, { id: docId, path: candidate, vocabulary });
-      const feedback = await readDocFeedback(feedbackDir, docId, parsed.anchors);
+      const feedback = await readDocFeedback(
+        feedbackDir,
+        docId,
+        parsed.anchors,
+        parsed.anchorSections,
+      );
       return {
         feedbackDir,
         loaded: {
@@ -159,7 +164,7 @@ export async function loadProject(siteRootInput: string): Promise<LoadedProject>
     const relPath = path.relative(docsDir, filePath).replace(/\\/g, '/');
     const id = docIdFromFilePath(filePath, docsDir);
     const parsed = parseDoc(raw, { id, path: filePath, vocabulary });
-    const feedback = await readDocFeedback(feedbackDir, id, parsed.anchors);
+    const feedback = await readDocFeedback(feedbackDir, id, parsed.anchors, parsed.anchorSections);
     const loaded: LoadedDoc = {
       doc: parsed,
       filePath,

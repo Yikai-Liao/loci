@@ -109,10 +109,34 @@ export interface ParsedDoc {
   codeRefs: DocCodeRef[];
   agentBlocks: DocAgentBlock[];
   inlineVisualHtml: DocInlineVisualHtml[];
+  anchorSections: Map<string, string>;
   anchors: Set<string>;
   startsWithTldr: boolean;
   hasMermaid: boolean;
   links: string[];
+}
+
+export const MAX_SEEN_BYTES = 4096;
+const SEEN_TRUNC_MARKER = '\n... [truncated]';
+
+export function capSectionSnapshot(text: string, maxBytes = MAX_SEEN_BYTES): string {
+  const buf = Buffer.from(text, 'utf8');
+  if (buf.byteLength <= maxBytes) return text;
+  const markerBytes = Buffer.byteLength(SEEN_TRUNC_MARKER, 'utf8');
+  const budget = Math.max(0, maxBytes - markerBytes);
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    if (used + chBytes > budget) break;
+    out += ch;
+    used += chBytes;
+  }
+  return out + SEEN_TRUNC_MARKER;
+}
+
+export function normalizeSectionWhitespace(text: string): string {
+  return text.replace(/\r\n/g, '\n').trim().replace(/\s+/g, ' ');
 }
 
 interface DirectiveNodeLike {
@@ -369,6 +393,8 @@ export function parseDoc(
   const agentBlocks: DocAgentBlock[] = [];
   const inlineVisualHtml: DocInlineVisualHtml[] = [];
   const anchors = new Set<string>();
+  const anchorSections = new Map<string, string>();
+  const headingSpans: Array<{ depth: number; slug: string; startOffset: number }> = [];
   const links: string[] = [];
   let hasMermaid = false;
   const generatedRefRange = getGeneratedReferenceOffsetRange(raw);
@@ -387,8 +413,12 @@ export function parseDoc(
       const slugSource = collectHeadingSlugText(h).trim();
       const slug = slugger.slug(slugSource || text);
       const line = h.position?.start?.line ?? 1;
+      const startOffset = h.position?.start?.offset;
       headings.push({ depth: h.depth, slug, text, line });
       anchors.add(slug);
+      if (startOffset !== undefined) {
+        headingSpans.push({ depth: h.depth, slug, startOffset });
+      }
       return;
     }
 
@@ -450,7 +480,14 @@ export function parseDoc(
 
     if (node.name === 'ask') {
       const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : undefined;
-      if (id) anchors.add(id);
+      if (id) {
+        anchors.add(id);
+        const startOffset = (node as { position?: { start?: { offset?: number }; end?: { offset?: number } } }).position?.start?.offset;
+        const endOffset = (node as { position?: { start?: { offset?: number }; end?: { offset?: number } } }).position?.end?.offset;
+        if (startOffset !== undefined && endOffset !== undefined && !anchorSections.has(id)) {
+          anchorSections.set(id, capSectionSnapshot(raw.slice(startOffset, endOffset).trimEnd()));
+        }
+      }
       asks.push({
         id,
         question: label,
@@ -459,7 +496,14 @@ export function parseDoc(
       });
     } else if (node.name === 'decision') {
       const id = typeof attrs.id === 'string' && attrs.id.trim() ? attrs.id.trim() : undefined;
-      if (id) anchors.add(id);
+      if (id) {
+        anchors.add(id);
+        const startOffset = (node as { position?: { start?: { offset?: number }; end?: { offset?: number } } }).position?.start?.offset;
+        const endOffset = (node as { position?: { start?: { offset?: number }; end?: { offset?: number } } }).position?.end?.offset;
+        if (startOffset !== undefined && endOffset !== undefined && !anchorSections.has(id)) {
+          anchorSections.set(id, capSectionSnapshot(raw.slice(startOffset, endOffset).trimEnd()));
+        }
+      }
       decisions.push({
         id,
         title: label,
@@ -514,6 +558,23 @@ export function parseDoc(
     }
   });
 
+  for (let i = 0; i < headingSpans.length; i++) {
+    const cur = headingSpans[i];
+    let endOffset = raw.length;
+    for (let j = i + 1; j < headingSpans.length; j++) {
+      if (headingSpans[j].depth <= cur.depth) {
+        endOffset = headingSpans[j].startOffset;
+        break;
+      }
+    }
+    if (!anchorSections.has(cur.slug)) {
+      anchorSections.set(
+        cur.slug,
+        capSectionSnapshot(raw.slice(cur.startOffset, endOffset).trimEnd()),
+      );
+    }
+  }
+
   return {
     id: opts.id,
     path: docPath,
@@ -532,9 +593,21 @@ export function parseDoc(
     codeRefs,
     agentBlocks,
     inlineVisualHtml,
+    anchorSections,
     anchors,
     startsWithTldr,
     hasMermaid,
     links,
   };
+}
+
+/**
+ * Single shared extractor for anchored markdown section source (used by middleware, foldFeedback, and CLI).
+ */
+export function extractAnchorSections(raw: string): Map<string, string> {
+  return parseDoc(raw, { id: 'section-extract' }).anchorSections;
+}
+
+export function extractAnchorSection(raw: string, anchor: string): string | undefined {
+  return extractAnchorSections(raw).get(anchor);
 }

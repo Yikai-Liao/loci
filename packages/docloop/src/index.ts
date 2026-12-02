@@ -37,7 +37,14 @@ export type { DocloopRemarkOptions, DocloopRepoConfig } from './remark.js';
 export { resolveCodeSnippetSync, inferCodeLang, MAX_CODE_REF_LINES } from './code-ref.js';
 export type { CodeRefResolution, CodeRefSuccess, CodeRefFailure } from './code-ref.js';
 
-export { parseDoc } from './doc-model.js';
+export {
+  parseDoc,
+  MAX_SEEN_BYTES,
+  capSectionSnapshot,
+  normalizeSectionWhitespace,
+  extractAnchorSections,
+  extractAnchorSection,
+} from './doc-model.js';
 export type {
   ParsedDoc,
   DocHeading,

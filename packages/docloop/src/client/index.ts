@@ -10,6 +10,7 @@ interface FeedbackThread {
   author: 'reviewer' | 'agent';
   status: 'open' | 'resolved';
   orphaned: boolean;
+  stale?: boolean;
   resolution?: {
     id: string;
     ts: string;
@@ -79,6 +80,7 @@ function buildLabels(isEn: boolean) {
         openBadge: 'Open',
         resolvedBadge: '✓ Resolved',
         orphanBadge: 'Orphaned anchor',
+        staleBadge: 'Section edited',
         resolvedBy: 'Resolved',
         panelTitle: 'Page Notes',
         panelBtn: (pending: number) => (pending > 0 ? `✎ Notes (${pending})` : '✎ Notes'),
@@ -109,6 +111,7 @@ function buildLabels(isEn: boolean) {
         openBadge: '📌 待处理',
         resolvedBadge: '✓ 已核销',
         orphanBadge: '锚点已漂移',
+        staleBadge: '内容已改动',
         resolvedBy: '已处理',
         panelTitle: '本页便利贴清单',
         panelBtn: (pending: number) => (pending > 0 ? `✎ 便利贴 (${pending})` : '✎ 评审便利贴'),
@@ -339,6 +342,13 @@ function renderThreadNodes(
       orphanBadge.className = 'docloop-thread__badge docloop-thread__badge--orphan';
       orphanBadge.textContent = labels.orphanBadge;
       meta.appendChild(orphanBadge);
+    }
+
+    if (t.stale) {
+      const staleBadge = document.createElement('span');
+      staleBadge.className = 'docloop-thread__badge docloop-thread__badge--stale';
+      staleBadge.textContent = labels.staleBadge;
+      meta.appendChild(staleBadge);
     }
 
     const idSpan = document.createElement('span');
@@ -1088,6 +1098,13 @@ function attachReviewPanel(store: FeedbackStore): void {
         orphan.className = 'docloop-thread__badge docloop-thread__badge--orphan';
         orphan.textContent = labels.orphanBadge;
         meta.appendChild(orphan);
+      }
+
+      if (t.stale) {
+        const staleBadge = document.createElement('span');
+        staleBadge.className = 'docloop-thread__badge docloop-thread__badge--stale';
+        staleBadge.textContent = labels.staleBadge;
+        meta.appendChild(staleBadge);
       }
 
       const idSpan = document.createElement('span');

@@ -927,6 +927,13 @@ body:has(.docloop-panel-drawer:not([hidden])) .sl-markdown-content > .docloop-th
 .docloop-thread__badge--open { color: var(--dl-danger); }
 .docloop-thread__badge--resolved { color: var(--dl-success); }
 .docloop-thread__badge--orphan { color: var(--dl-warn); }
+.docloop-thread__badge--stale {
+  color: var(--dl-warn);
+  padding: 0.02rem 0.38rem;
+  border: 1px solid var(--dl-warn);
+  border-radius: var(--dl-radius-pill);
+  background: var(--dl-sticky-yellow);
+}
 
 .docloop-thread__quote {
   margin: 0.35rem 0;

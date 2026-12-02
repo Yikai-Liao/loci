@@ -187,11 +187,21 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
   doc: string,
   events: FeedbackEvent[],
   validAnchors?: ReadonlySet&#x3C;string>,
+  currentSections?: ReadonlyMap&#x3C;string, string>,
 ): FoldedFeedback {
   const threadMap = new Map&#x3C;string, FeedbackThread>();
   const threads: FeedbackThread[] = [];
   for (const ev of events) {
     if (ev.kind === 'comment' || ev.kind === 'answer') {
+      const orphaned = validAnchors ? !validAnchors.has(ev.anchor) : false;
+      const currentRaw = !orphaned ? currentSections?.get(ev.anchor) : undefined;
+      const stale = Boolean(
+        ev.seen !== undefined &#x26;&#x26;
+          !orphaned &#x26;&#x26;
+          currentRaw !== undefined &#x26;&#x26;
+          normalizeSectionWhitespace(capSectionSnapshot(currentRaw)) !==
+            normalizeSectionWhitespace(ev.seen),
+      );
       const thread: FeedbackThread = {
         id: ev.id,
         ts: ev.ts,
@@ -201,9 +211,11 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
         choice: ev.choice,
         text: ev.text,
         quote: ev.quote,
+        seen: ev.seen,
         author: ev.author,
         status: 'open',
-        orphaned: validAnchors ? !validAnchors.has(ev.anchor) : false,
+        orphaned,
+        stale,
       };
       threadMap.set(thread.id, thread);
       threads.push(thread);
@@ -211,6 +223,7 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
       if (ev.ref &#x26;&#x26; threadMap.has(ev.ref)) {
         const target = threadMap.get(ev.ref)!;
         target.status = 'resolved';
+        target.stale = false;
         target.resolution = {
           id: ev.id,
           ts: ev.ts,
@@ -224,7 +237,7 @@ Agent 直接读写 `.md`，站点自动渲染交互组件，零同步漂移。
   const resolved = threads.filter((t) => t.status === 'resolved');
   return { doc, events, threads, pending, resolved };
 }
-</code></pre><figcaption class="docloop-code__caption"><span class="docloop-eyebrow docloop-code__eyebrow">CODE</span><span class="docloop-code__label">反馈事件折叠核心逻辑</span><span class="docloop-code__source"><code>packages/docloop/src/feedback.ts#L175-L217</code></span></figcaption></figure>
+</code></pre><figcaption class="docloop-code__caption"><span class="docloop-eyebrow docloop-code__eyebrow">CODE</span><span class="docloop-code__label">反馈事件折叠核心逻辑</span><span class="docloop-code__source"><code>packages/docloop/src/feedback.ts#L180-L235</code></span></figcaption></figure>
 </div>
 
 ## `agent`
