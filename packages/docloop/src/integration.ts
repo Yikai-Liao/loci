@@ -321,10 +321,14 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
             return Promise.resolve(null);
           }
           if (!cachedFontsBundle || cachedFontsBundle.base !== base) {
-            cachedFontsBundle = {
+            const entry = {
               base,
-              promise: buildThemeFontsBundle(fontsPath, pkgRoot, base),
+              promise: buildThemeFontsBundle(fontsPath, pkgRoot, base).catch((err) => {
+                if (cachedFontsBundle === entry) cachedFontsBundle = null;
+                throw err;
+              }),
             };
+            cachedFontsBundle = entry;
           }
           return cachedFontsBundle.promise;
         };
@@ -355,13 +359,21 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
               ]
             : undefined;
 
-        const nextComponents =
-          transitionsEnabled && !config.components?.Head
-            ? {
-                ...(config.components ?? {}),
-                Head: 'docloop/components/DocloopHead.astro',
-              }
-            : undefined;
+        const nextComponents = (() => {
+          if (!transitionsEnabled) return undefined;
+          const overrides: Record<string, string> = {};
+          if (!config.components?.Head) {
+            overrides.Head = 'docloop/components/DocloopHead.astro';
+          }
+          if (config.pagefind !== false && !config.components?.Search) {
+            overrides.Search = 'docloop/components/DocloopSearch.astro';
+          }
+          if (Object.keys(overrides).length === 0) return undefined;
+          return {
+            ...(config.components ?? {}),
+            ...overrides,
+          };
+        })();
 
         updateConfig({
           customCss,
@@ -540,14 +552,19 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                                 pathname.includes('/@fs/') &&
                                 /\.(?:woff2?|ttf|otf)$/i.test(pathname)
                               ) {
-                                const origSetHeader = res.setHeader.bind(res);
-                                res.setHeader = ((name: string, value: number | string | readonly string[]) => {
-                                  if (name.toLowerCase() === 'cache-control') {
-                                    return origSetHeader(name, 'public, max-age=31536000, immutable');
+                                const origWriteHead = res.writeHead.bind(res);
+                                res.writeHead = ((statusCode: number, ...rest: unknown[]) => {
+                                  if (statusCode >= 200 && statusCode < 300) {
+                                    res.setHeader(
+                                      'Cache-Control',
+                                      'public, max-age=31536000, immutable',
+                                    );
                                   }
-                                  return origSetHeader(name, value);
-                                }) as typeof res.setHeader;
-                                origSetHeader('Cache-Control', 'public, max-age=31536000, immutable');
+                                  return (origWriteHead as (...args: unknown[]) => ServerResponse)(
+                                    statusCode,
+                                    ...rest,
+                                  );
+                                }) as typeof res.writeHead;
                                 return next();
                               }
 
@@ -746,6 +763,9 @@ export function docloop(options: DocloopPluginOptions = {}): StarlightPlugin {
                         server.watcher.add(watchTargets);
                         const invalidate = (changedPath: string) => {
                           const resolvedChanged = path.resolve(changedPath);
+                          if (changedPath.startsWith(resolvedTheme.dir)) {
+                            cachedFontsBundle = null;
+                          }
                           if (changedPath.startsWith(docsDir)) {
                             decisionHrefDirty = true;
                             syncWatchedCodeFiles();

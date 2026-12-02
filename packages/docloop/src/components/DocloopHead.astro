@@ -10,18 +10,29 @@ import { ClientRouter } from 'astro:transitions';
     if (window.__docloopTransitionStateInstalled) return;
     window.__docloopTransitionStateInstalled = true;
     let savedSidebarScroll = 0;
+    let pendingSidebarRestore = false;
+
+    const getSidebar = (root) =>
+      (root || document).querySelector('#starlight__sidebar, .sidebar-pane');
 
     document.addEventListener('astro:before-swap', (event) => {
+      const openSearchDialog = document.querySelector('site-search dialog[open]');
+      if (openSearchDialog && typeof openSearchDialog.close === 'function') {
+        openSearchDialog.close();
+      }
+
       const currentTheme = document.documentElement.getAttribute('data-theme');
       const nextRoot = event.newDocument && event.newDocument.documentElement;
       if (nextRoot) {
         if (currentTheme) nextRoot.setAttribute('data-theme', currentTheme);
         else nextRoot.removeAttribute('data-theme');
       }
-      const sidebar = document.querySelector('#starlight__sidebar .sidebar-pane, .sidebar-pane');
+
+      const sidebar = getSidebar(document);
       savedSidebarScroll = sidebar ? sidebar.scrollTop : 0;
-      const nextSidebar =
-        nextRoot && nextRoot.querySelector('#starlight__sidebar .sidebar-pane, .sidebar-pane');
+      pendingSidebarRestore = Boolean(sidebar);
+
+      const nextSidebar = nextRoot && getSidebar(nextRoot);
       if (sidebar && nextSidebar) {
         const openByLabel = new Map();
         sidebar.querySelectorAll('details').forEach((d) => {
@@ -38,13 +49,42 @@ import { ClientRouter } from 'astro:transitions';
           }
         });
       }
+
+      // Keep Starlight's SidebarPersister sessionStorage in sync so its inline restore
+      // script (which runs between astro:after-swap and astro:page-load) does not clobber
+      // the live scroll position or collapsed state with a stale Page 1 snapshot.
+      try {
+        const nextPersist = nextRoot && nextRoot.querySelector('sl-sidebar-state-persist');
+        const hash = nextPersist && nextPersist.getAttribute('data-hash');
+        if (hash && nextSidebar) {
+          const open = Array.from(nextSidebar.querySelectorAll('sl-sidebar-restore')).map((el) => {
+            const details = el.closest('details');
+            return Boolean(details && details.open);
+          });
+          sessionStorage.setItem(
+            'sl-sidebar-state',
+            JSON.stringify({ hash, scroll: savedSidebarScroll, open }),
+          );
+        }
+        delete window._starlightScrollRestore;
+      } catch {}
     });
 
-    document.addEventListener('astro:after-swap', () => {
-      const sidebar = document.querySelector('#starlight__sidebar .sidebar-pane, .sidebar-pane');
-      if (sidebar && savedSidebarScroll > 0) {
+    const restoreSidebarScroll = () => {
+      if (!pendingSidebarRestore) return;
+      const sidebar = getSidebar(document);
+      if (sidebar) {
         sidebar.scrollTop = savedSidebarScroll;
       }
+      try {
+        delete window._starlightScrollRestore;
+      } catch {}
+    };
+
+    document.addEventListener('astro:after-swap', restoreSidebarScroll);
+    document.addEventListener('astro:page-load', () => {
+      restoreSidebarScroll();
+      pendingSidebarRestore = false;
     });
   })();
 </script>

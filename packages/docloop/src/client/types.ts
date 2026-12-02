@@ -112,11 +112,13 @@ export interface HostSandboxApi {
 
 export interface SandboxHelloMessage {
   type: 'docloop:hello';
+  handshakeId?: string;
   caps?: string[];
 }
 
 export interface SandboxPortMessage {
   type: 'docloop:port';
+  handshakeId?: string;
   grantedCaps: EmbedCapability[];
   rejectedCaps: string[];
 }

@@ -444,9 +444,20 @@ async function verifyViewTransitionsAndShell(
 
   const retroLink = page.locator('.sidebar-pane a[href="/guides/v0-1-retro/"]').first();
   await retroLink.scrollIntoViewIfNeeded();
-  const scrolledBeforeClick = await page.evaluate(
-    () => document.querySelector<HTMLElement>('.sidebar-pane')?.scrollTop ?? 0,
-  );
+  const scrolledBeforeClick = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>('.sidebar-pane');
+    const persist = document.querySelector<HTMLElement>('sl-sidebar-state-persist');
+    const hash = persist?.dataset.hash;
+    // Seed a stale Page 1 snapshot in sessionStorage to verify DocloopHead prevents
+    // Starlight's inline SidebarPersister script from clobbering live scrollTop.
+    if (hash) {
+      sessionStorage.setItem(
+        'sl-sidebar-state',
+        JSON.stringify({ hash, scroll: 5, open: [true, true, true, true] }),
+      );
+    }
+    return pane?.scrollTop ?? 0;
+  });
   await retroLink.click();
 
   await page.waitForURL('**/guides/v0-1-retro/', { timeout: 10000 });
@@ -481,10 +492,15 @@ async function verifyViewTransitionsAndShell(
   expect(afterNav.hasToc).toBe(true);
   expect(afterNav.fontLoadedCount).toBeGreaterThan(0);
 
-  // Verify Starlight search button still opens Pagefind modal after soft navigation
+  // Verify Starlight search button AND Ctrl+K shortcut still open Pagefind modal cleanly
+  // after soft navigation (zero InvalidStateError from detached <site-search> dialogs).
   const openSearchBtn = page.locator('site-search button[data-open-modal]').first();
   expect(await openSearchBtn.isDisabled()).toBe(false);
   await openSearchBtn.click();
+  await page.locator('site-search dialog[open]').waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Control+k');
   await page.locator('site-search dialog[open]').waitFor({ state: 'visible' });
   await page.keyboard.press('Escape');
 

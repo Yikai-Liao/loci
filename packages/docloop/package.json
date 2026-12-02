@@ -40,7 +40,8 @@
     "./styles/kit.css": "./src/styles/kit.css",
     "./themes/*": "./themes/*",
     "./pages/docloop.astro": "./src/pages/docloop.astro",
-    "./components/DocloopHead.astro": "./src/components/DocloopHead.astro"
+    "./components/DocloopHead.astro": "./src/components/DocloopHead.astro",
+    "./components/DocloopSearch.astro": "./src/components/DocloopSearch.astro"
   },
   "files": [
     "dist",

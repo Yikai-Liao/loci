@@ -23,6 +23,7 @@ interface AttachedFrame {
   invalidDeclaredCaps: string[];
   onResize: (height: number) => void;
   activePort?: MessagePort;
+  handshakeId?: string;
   subs: Set<() => void>;
 }
 
@@ -86,7 +87,15 @@ export class SandboxService extends Service {
         }
         if (!targetEntry) return;
 
-        this.establishPort(targetEntry, Array.isArray(data.caps) ? data.caps : undefined);
+        const handshakeId =
+          typeof data.handshakeId === 'string' && data.handshakeId.length > 0
+            ? data.handshakeId
+            : undefined;
+        this.establishPort(
+          targetEntry,
+          Array.isArray(data.caps) ? data.caps : undefined,
+          handshakeId,
+        );
       };
 
       window.addEventListener('message', onWindowMessage);
@@ -145,9 +154,20 @@ export class SandboxService extends Service {
       }
       entry.activePort = undefined;
     }
+    entry.handshakeId = undefined;
   }
 
-  private establishPort(entry: AttachedFrame, rawRequestedCaps?: string[]): void {
+  private establishPort(
+    entry: AttachedFrame,
+    rawRequestedCaps?: string[],
+    handshakeId?: string,
+  ): void {
+    // Ignore duplicate hello retries from the same active handshake so contention >100ms
+    // never closes the port that the guest is about to receive.
+    if (handshakeId && entry.activePort && entry.handshakeId === handshakeId) {
+      return;
+    }
+
     this.cleanupPort(entry);
 
     const requested = rawRequestedCaps
@@ -173,7 +193,9 @@ export class SandboxService extends Service {
         subscribe: (cb: (theme: ThemeMode) => void) => {
           const off = this.ctx.on('theme/change', (next) => {
             try {
-              void cb(next);
+              void Promise.resolve(cb(next)).catch(() => {
+                // ignore disconnected guest callback rejection
+              });
             } catch {
               // ignore disconnected guest callback
             }
@@ -201,10 +223,12 @@ export class SandboxService extends Service {
 
     const channel = new MessageChannel();
     entry.activePort = channel.port1;
+    entry.handshakeId = handshakeId;
     Comlink.expose(api, channel.port1);
 
     const msg: SandboxPortMessage = {
       type: 'docloop:port',
+      ...(handshakeId ? { handshakeId } : {}),
       grantedCaps,
       rejectedCaps,
     };

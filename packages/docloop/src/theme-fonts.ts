@@ -12,8 +12,7 @@ const IMPORT_RE = /@import\s+(?:url\(\s*([^)]+?)\s*\)|(['"])([^'"]+)\2)\s*;/gi;
 const URL_RE = /url\(\s*(['"]?)([^)'"]+?)\1\s*\)/gi;
 
 function normalizeBasePrefix(base: string | undefined): string {
-  const clean = (base ?? '/').replace(/\/+$/, '');
-  return clean === '/' ? '' : clean;
+  return (base ?? '/').replace(/\/+$/, '');
 }
 
 function resolveImportTarget(
@@ -82,11 +81,14 @@ export async function buildThemeFontsBundle(
     const existing = absToPublicName.get(absPath);
     if (existing) return existing;
 
-    let name = path.basename(absPath);
-    if (files.has(name) && files.get(name) !== absPath) {
-      const ext = path.extname(name);
-      const stem = name.slice(0, name.length - ext.length);
-      name = `${stem}-${files.size}${ext}`;
+    const baseName = path.basename(absPath);
+    const ext = path.extname(baseName);
+    const stem = baseName.slice(0, baseName.length - ext.length);
+    let name = baseName;
+    let suffix = 1;
+    while (files.has(name) && files.get(name) !== absPath) {
+      name = `${stem}-${suffix}${ext}`;
+      suffix += 1;
     }
     files.set(name, absPath);
     absToPublicName.set(absPath, name);

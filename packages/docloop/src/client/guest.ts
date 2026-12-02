@@ -256,10 +256,16 @@ export async function connectGuest(options: ConnectGuestOptions = {}): Promise<G
       if (deadlineTimer !== null) clearTimeout(deadlineTimer);
     };
 
+    const handshakeId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `hs-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
     const onPort = (ev: MessageEvent) => {
       if (settled || ev.source !== window.parent) return;
       const data = ev.data as Partial<SandboxPortMessage> | null;
       if (!data || typeof data !== 'object' || data.type !== 'docloop:port') return;
+      if (data.handshakeId && data.handshakeId !== handshakeId) return;
       const port = ev.ports?.[0];
       if (!port) return;
       settled = true;
@@ -274,6 +280,7 @@ export async function connectGuest(options: ConnectGuestOptions = {}): Promise<G
     const sendHello = () => {
       const hello: SandboxHelloMessage = {
         type: 'docloop:hello',
+        handshakeId,
         caps: requestedCaps,
       };
       window.parent.postMessage(hello, '*');
@@ -306,10 +313,21 @@ export async function connectGuest(options: ConnectGuestOptions = {}): Promise<G
 
   let initialTheme = initialDocumentTheme();
   if (handshake.grantedCaps.includes('theme')) {
+    let themeTimer: ReturnType<typeof setTimeout> | null = null;
     try {
-      initialTheme = await remoteTheme.get();
+      initialTheme = await Promise.race([
+        remoteTheme.get(),
+        new Promise<ThemeMode>((_, reject) => {
+          themeTimer = setTimeout(
+            () => reject(new Error('[docloop:guest] Timed out reading initial theme')),
+            Math.min(timeoutMs, 2000),
+          );
+        }),
+      ]);
     } catch {
       initialTheme = initialDocumentTheme();
+    } finally {
+      if (themeTimer !== null) clearTimeout(themeTimer);
     }
   }
 

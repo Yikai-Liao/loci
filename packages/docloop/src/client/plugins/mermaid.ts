@@ -55,7 +55,10 @@ export const mermaidPlugin: Plugin<void> = {
           const penBlue = tok('--dl-pen-blue', isDark ? '#60a5fa' : '#2563eb');
           const stickyYellow = tok('--dl-sticky-yellow', isDark ? '#252b31' : '#fef9c3');
           const stickyMint = tok('--dl-sticky-mint', isDark ? '#252b31' : '#dcfce7');
-          const handFont = tok('--dl-font-hand', "'LXGW WenKai Screen', 'Kaiti SC', sans-serif");
+          const handFont = tok(
+            '--dl-font-hand',
+            "'LXGW WenKai Screen', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif",
+          );
           const rawLook = tok('--dl-mermaid-look', 'handDrawn');
           const look = rawLook === 'classic' ? 'classic' : 'handDrawn';
           const arrowStroke = isDark ? '#cbd5e1' : ink;

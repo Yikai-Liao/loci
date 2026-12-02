@@ -561,23 +561,81 @@ describe('ITEM G cordis host runtime & component lifecycle', () => {
     expect(expandBtn.textContent).toBe('⛶ 全屏');
     expect(expandBtn.getAttribute('aria-pressed')).toBe('false');
 
-    // Enter fullscreen
+    // Simulate pre-fullscreen resize from guest (420px)
+    const sandboxEntries = (
+      host.ctx.sandbox as unknown as { entries: Set<{ onResize: (h: number) => void }> }
+    ).entries;
+    const [attachedEntry] = Array.from(sandboxEntries);
+    expect(attachedEntry).toBeTruthy();
+    attachedEntry.onResize(420);
+    expect(Number(iframe.height)).toBe(420);
+
+    // Enter fullscreen and simulate fullscreen-height resize (900px) — must NOT pollute lastMeasuredHeight
     fsEl = embedEl;
     document.dispatchEvent(new Event('fullscreenchange'));
     expect(expandBtn.textContent).toBe('✕ 退出全屏');
     expect(expandBtn.getAttribute('aria-pressed')).toBe('true');
+    attachedEntry.onResize(900);
 
-    // Exit fullscreen restores button state & normal height
+    // Exit fullscreen restores button state & pre-fullscreen height (420, NOT 900)
     fsEl = null;
     document.dispatchEvent(new Event('fullscreenchange'));
     expect(expandBtn.textContent).toBe('⛶ 全屏');
     expect(expandBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(Number(iframe.height)).toBe(240);
+    expect(Number(iframe.height)).toBe(420);
 
     await host.dispose();
     await flushAsync();
     const after = tracker.snapshot();
     expect(after.documentListeners).toBe(before.documentListeners);
+  });
+
+  it('ignores duplicate docloop:hello retries with the same handshakeId without closing the live MessagePort', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ threads: [] }),
+      })),
+    );
+    buildTestPageDom('static');
+
+    const host = await mountDocloopHost();
+    cleanups.push(() => host.dispose());
+    await flushAsync();
+
+    const iframe = document.querySelector<HTMLIFrameElement>('iframe.docloop-embed__frame')!;
+    const postedPorts: Array<{ msg: Record<string, unknown>; ports: Transferable[] }> = [];
+    const fakeWin = {
+      postMessage(msg: Record<string, unknown>, _origin: string, transfer?: Transferable[]) {
+        postedPorts.push({ msg, ports: transfer ?? [] });
+      },
+    };
+    Object.defineProperty(iframe, 'contentWindow', {
+      configurable: true,
+      get: () => fakeWin,
+    });
+
+    const fireHello = (handshakeId: string) => {
+      const ev = new MessageEvent('message', {
+        data: { type: 'docloop:hello', handshakeId, caps: ['theme', 'frame'] },
+        source: fakeWin as unknown as MessageEventSource,
+      });
+      window.dispatchEvent(ev);
+    };
+
+    fireHello('hs-1');
+    expect(postedPorts).toHaveLength(1);
+    expect(postedPorts[0].msg.handshakeId).toBe('hs-1');
+
+    // Duplicate retry with the same handshakeId must be ignored (no second port, live port stays open)
+    fireHello('hs-1');
+    expect(postedPorts).toHaveLength(1);
+
+    // Fresh handshakeId (iframe reload) establishes a replacement port
+    fireHello('hs-2');
+    expect(postedPorts).toHaveLength(2);
+    expect(postedPorts[1].msg.handshakeId).toBe('hs-2');
   });
 
   it('F4: prevents duplicate initial mount when DOMContentLoaded and initial astro:page-load both fire, while remounting on soft swaps', () => {

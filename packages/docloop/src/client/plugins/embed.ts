@@ -10,7 +10,7 @@ import { observeElements } from '../dom-mount.js';
  */
 export const embedPlugin: Plugin<void> = {
   name: 'docloop-embed',
-  inject: ['page', 'sandbox', 'theme'],
+  inject: ['page', 'sandbox'],
   apply(ctx) {
     observeElements<HTMLElement>(
       ctx,
@@ -26,9 +26,9 @@ export const embedPlugin: Plugin<void> = {
           src: embedEl.dataset.src,
           capsAttr: embedEl.getAttribute('data-caps'),
           onResize(rawHeight: number) {
+            if (document.fullscreenElement === embedEl) return;
             const targetH = Math.min(2400, Math.max(minHeight, Math.ceil(rawHeight)));
             lastMeasuredHeight = targetH;
-            if (document.fullscreenElement === embedEl) return;
             if (iframe.height !== String(targetH)) {
               iframe.style.height = `${targetH}px`;
               iframe.height = String(targetH);
@@ -47,9 +47,9 @@ export const embedPlugin: Plugin<void> = {
           expandBtn.setAttribute('aria-pressed', 'false');
           expandBtn.addEventListener('click', () => {
             if (document.fullscreenElement === embedEl) {
-              void document.exitFullscreen?.();
+              void Promise.resolve(document.exitFullscreen?.()).catch(() => {});
             } else {
-              void embedEl.requestFullscreen?.();
+              void Promise.resolve(embedEl.requestFullscreen?.()).catch(() => {});
             }
           });
           bar.appendChild(expandBtn);
