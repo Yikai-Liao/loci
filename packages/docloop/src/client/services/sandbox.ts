@@ -14,6 +14,8 @@ export interface SandboxAttachOptions {
   src?: string;
   capsAttr?: string | null;
   onResize: (height: number) => void;
+  getFullscreen?: () => boolean;
+  subscribeFullscreen?: (cb: (fullscreen: boolean) => void) => () => void;
 }
 
 interface AttachedFrame {
@@ -22,6 +24,8 @@ interface AttachedFrame {
   declaredCaps: EmbedCapability[];
   invalidDeclaredCaps: string[];
   onResize: (height: number) => void;
+  getFullscreen: () => boolean;
+  subscribeFullscreen: (cb: (fullscreen: boolean) => void) => () => void;
   activePort?: MessagePort;
   handshakeId?: string;
   subs: Set<() => void>;
@@ -123,6 +127,8 @@ export class SandboxService extends Service {
       declaredCaps: parsed.valid,
       invalidDeclaredCaps: parsed.invalid,
       onResize: opts.onResize,
+      getFullscreen: opts.getFullscreen ?? (() => false),
+      subscribeFullscreen: opts.subscribeFullscreen ?? (() => () => {}),
       subs: new Set(),
     };
     this.entries.add(entry);
@@ -215,6 +221,23 @@ export class SandboxService extends Service {
           if (Number.isFinite(height) && height > 0) {
             entry.onResize(height);
           }
+        },
+        getFullscreen: () => entry.getFullscreen(),
+        subscribeFullscreen: (cb: (fullscreen: boolean) => void) => {
+          const off = entry.subscribeFullscreen((isFs) => {
+            try {
+              void Promise.resolve(cb(isFs)).catch(() => {
+                // ignore disconnected guest callback rejection
+              });
+            } catch {
+              // ignore disconnected guest callback
+            }
+          });
+          entry.subs.add(off);
+          return Comlink.proxy(() => {
+            entry.subs.delete(off);
+            off();
+          });
         },
       };
     }

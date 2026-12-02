@@ -1455,6 +1455,21 @@ body:has(.docloop-panel-drawer:not([hidden])) .sl-markdown-content > .docloop-th
   }
 }
 
+/* Base scrollbars & color-scheme alignment with theme */
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}
+
 /* Local live-sync status pill (docloop serve only) */
 .docloop-live-toast {
   position: fixed;

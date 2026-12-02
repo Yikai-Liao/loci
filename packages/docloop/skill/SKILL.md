@@ -58,17 +58,19 @@ description: >-
 当静态文字或 Mermaid 难以说清复杂界面原型、状态流转或交互细节时，可在站点 `public/embeds/<doc-id>/` 下生成独立 HTML 页面并用 `::embed` 嵌入：
 
 - **必须提供文字摘要**：`::embed[概括画布内容与结论的纯文本]{src="/embeds/<doc-id>/name.html" height=420}`；Agent 与无 JS 阅读器依赖这段文字理解画布，缺失摘要会被 `docloop check` 报错拦截。
-- **继承站点白板工具类与 `/docloop/guest.js` 沙盒通信（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/fonts.css" />` 与 `<link rel="stylesheet" href="/docloop/tokens.css" />`，可直接给 `<body>` 加 `dl-paper`，并复用 `.dl-box`、`.dl-sticky`、`.dl-mark`、`.dl-btn`、`.dl-pen-blue` / `.dl-pen-red` / `.dl-pen-green` 工具类与 `var(--dl-paper)` / `var(--dl-ink)` token。需要明暗主题同步或动态自适应高度时，引入 `/docloop/guest.js` 并声明 `caps="theme,frame"`（仅引入 `/docloop/tokens.css` 而不加载 `guest.js` 的画布也可正常工作）：
+- **直接复用内建自适应布局策略与 `/docloop/guest.js` 沙盒通信（`sandbox="allow-scripts"` 安全隔离）**：画布 HTML 头部引入 `<link rel="stylesheet" href="/docloop/fonts.css" />` 与 `<link rel="stylesheet" href="/docloop/tokens.css" />`，**无需手写媒体查询、全屏适配或暗色滚动条 CSS**——直接给 `<body>` 加 `dl-paper dl-app`，并用 `.dl-toolbar`、`.dl-stage`（单视口 Canvas/3D/SVG）、`.dl-split` / `.dl-split--sidebar`（容器查询自动分栏）与 `.dl-panel` 搭骨架，即可同时获得窄栏自适应、零多余滚动条和真全屏 `flex: 1` 撑满。配合 `/docloop/guest.js`（`caps="theme,frame"`），自动同步 `<html data-theme>`、`<html data-fullscreen>` 与高度，并可直接调用 `DocloopGuest.fitCanvas(canvas)` 与 `DocloopGuest.readThemePalette()`：
   ```html
-  <script src="/docloop/guest.js"></script>
-  <script>
-    (async () => {
-      const guest = await window.DocloopGuest.connectGuest({ caps: ['theme', 'frame'] });
-      // 主题（<html data-theme>）与 ResizeObserver 高度同步会自动生效；
-      // 如需在手动重绘后主动调整高度：
-      if (guest.hasCap('frame')) await guest.requestResize(document.body.scrollHeight);
-    })();
-  </script>
+  <body class="dl-paper dl-app">
+    <div class="dl-toolbar">...</div>
+    <div class="dl-stage"><canvas id="stage"></canvas></div>
+    <script src="/docloop/guest.js"></script>
+    <script>
+      void window.DocloopGuest.connectGuest({ caps: ['theme', 'frame'] });
+      // Canvas 循环内直接调用：
+      // const { width, height, dpr } = window.DocloopGuest.fitCanvas(canvas);
+      // const pal = window.DocloopGuest.readThemePalette();
+    </script>
+  </body>
   ```
   不要手写 `window.parent.postMessage('*', ...)` 或直接请求未在指令 `caps="..."` 中声明的能力。
 - **控制高度与自包含**：不要加载外部 CDN 依赖；按内容设置合理 `height` 避免大块空白。

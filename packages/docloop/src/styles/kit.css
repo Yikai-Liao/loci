@@ -1,4 +1,196 @@
-/* docloop Embed Sketch Kit — purely token-based utilities served via /docloop/tokens.css */
+/* docloop Embed Sketch Kit & Auto-Layout Strategies — served via /docloop/tokens.css */
+
+:root {
+  color-scheme: light;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dl-border-strong) transparent;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* ---------- Automatic Embed Layout Strategies ---------- */
+
+/* Root container: inline auto-height + container-query responsive + true fullscreen flex */
+.dl-app {
+  container-type: inline-size;
+  margin: 0;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-x: hidden;
+  font-family: var(--dl-font-sans);
+  color: var(--dl-ink);
+  background-color: var(--dl-paper);
+}
+
+/* Wrapping toolbar row */
+.dl-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dl-spacer {
+  flex: 1 1 auto;
+}
+
+.dl-chip {
+  font-family: var(--dl-font-mono);
+  font-size: 12px;
+  color: var(--dl-ink-soft);
+}
+
+/* Interactive stage (Canvas / 3D / SVG / Game viewport) */
+.dl-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--dl-stage-h, 360px);
+  border: 1.5px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-md, var(--dl-radius));
+  background: var(--dl-surface);
+  overflow: hidden;
+}
+
+.dl-stage > canvas,
+.dl-stage > svg {
+  width: 100%;
+  height: var(--dl-stage-h, 360px);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: block;
+}
+
+/* Titled panel inside split grids */
+.dl-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px;
+  border: 1.5px solid var(--dl-border-strong);
+  border-radius: var(--dl-radius-md, var(--dl-radius));
+  background: var(--dl-surface);
+}
+
+.dl-panel__head {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dl-ink);
+}
+
+.dl-panel > canvas,
+.dl-panel > svg {
+  width: 100%;
+  height: var(--dl-panel-h, 280px);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: block;
+  border-radius: var(--dl-radius-sm);
+}
+
+/* Container-query responsive split layouts (no fragile viewport @media needed) */
+.dl-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+@container (min-width: 560px) {
+  .dl-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dl-split--wide-left {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+  .dl-split--sidebar {
+    grid-template-columns: minmax(0, 1fr) 220px;
+    align-items: start;
+  }
+}
+
+/* True Fullscreen Mode (automatically activated via guest.js data-fullscreen="true") */
+html[data-fullscreen='true'],
+html[data-fullscreen='true'] body {
+  height: 100%;
+  margin: 0;
+}
+
+html[data-fullscreen='true'] body.dl-app {
+  overflow: hidden;
+  padding: 16px 20px;
+}
+
+html[data-fullscreen='true'] .dl-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+html[data-fullscreen='true'] .dl-stage > canvas,
+html[data-fullscreen='true'] .dl-stage > svg {
+  height: 100% !important;
+  min-height: 0;
+}
+
+html[data-fullscreen='true'] .dl-split {
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: stretch;
+}
+
+html[data-fullscreen='true'] .dl-split--sidebar {
+  align-items: stretch;
+}
+
+html[data-fullscreen='true'] .dl-panel {
+  height: 100%;
+}
+
+html[data-fullscreen='true'] .dl-panel > canvas,
+html[data-fullscreen='true'] .dl-panel > svg {
+  height: 100% !important;
+  min-height: 0;
+}
+
+/* Zero-config fullscreen fallback for raw embeds that did not opt into .dl-app */
+html[data-fullscreen='true'] body:not(.dl-app) {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+html[data-fullscreen='true'] body:not(.dl-app) > main,
+html[data-fullscreen='true'] body:not(.dl-app) > :has(canvas) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* ---------- Sketch Visual Primitives ---------- */
 
 .dl-paper {
   background-color: var(--dl-paper);
@@ -84,6 +276,12 @@
 .dl-btn:active:not(:disabled) {
   transform: translate(1px, 1px);
   box-shadow: none;
+}
+
+.dl-btn.is-active {
+  background: var(--dl-accent-soft);
+  border-color: var(--dl-accent);
+  color: var(--dl-accent);
 }
 
 .dl-btn--red {

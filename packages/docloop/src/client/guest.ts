@@ -34,6 +34,8 @@ declare module '@deepseek-ai/cordis' {
   interface Events {
     /** @mode emit */
     'sandbox/rejected'(detail: { cap: string; message: string }): void;
+    /** @mode emit */
+    'frame/fullscreen'(fullscreen: boolean): void;
   }
 }
 
@@ -120,26 +122,61 @@ export class GuestThemeService extends Service {
 export class GuestFrameService extends Service {
   static provide = 'frame';
 
+  fullscreen: boolean;
   resize!: (height?: number) => Promise<void>;
 
   constructor(
     ctx: Context,
-    config: { remote: Comlink.Remote<HostFrameApi> },
+    config: { remote: Comlink.Remote<HostFrameApi>; initialFullscreen?: boolean },
   ) {
     super(ctx, 'frame');
     // Keep Comlink Remote proxy strictly in closure (avoid Cordis Service Proxy probing symbols.tracker).
     const remote = config.remote;
+    this.fullscreen = Boolean(config.initialFullscreen);
     this.resize = async (height?: number): Promise<void> => {
+      if (this.fullscreen) return;
       const target =
         !isNullable(height) && Number.isFinite(height)
           ? height
           : typeof document !== 'undefined'
-            ? document.body.scrollHeight
+            ? Math.ceil(Math.max(document.body.scrollHeight, document.body.offsetHeight))
             : 0;
       if (target > 0) {
         await remote.resize(target);
       }
     };
+
+    let disposed = false;
+    let releaseSub: Comlink.Remote<() => void> | (() => void) | null = null;
+
+    ctx.effect(() => {
+      if (typeof remote.subscribeFullscreen === 'function') {
+        void remote
+          .subscribeFullscreen(
+            Comlink.proxy((next: boolean) => {
+              if (disposed || next === this.fullscreen) return;
+              this.fullscreen = next;
+              ctx.emit('frame/fullscreen', next);
+            }),
+          )
+          .then((unsub) => {
+            if (disposed) {
+              void Promise.resolve(unsub?.()).catch(() => {});
+            } else {
+              releaseSub = unsub;
+            }
+          })
+          .catch(() => {});
+      }
+
+      return () => {
+        disposed = true;
+        if (releaseSub) {
+          void Promise.resolve(releaseSub()).catch(() => {});
+          releaseSub = null;
+        }
+      };
+    }, 'GuestFrameService.subscribeFullscreen');
   }
 }
 
@@ -187,25 +224,61 @@ const autoSyncPlugin: Plugin<{
     if (cfg.autoResize && cfg.grantedCaps.includes('frame')) {
       ctx.inject(['frame'], (scopedCtx: Context) => {
         const scoped = scopedCtx as unknown as GuestContext;
-        const send = () => {
+        let disposed = false;
+        const applyFullscreenAttr = (fs: boolean) => {
           if (typeof document !== 'undefined') {
-            void scoped.frame.resize(document.body.scrollHeight).catch(() => {});
+            document.documentElement.dataset.fullscreen = fs ? 'true' : 'false';
           }
         };
+        const send = () => {
+          if (disposed || scoped.frame.fullscreen || typeof document === 'undefined' || !document.body) {
+            return;
+          }
+          const h = Math.ceil(Math.max(document.body.scrollHeight, document.body.offsetHeight)) + 4;
+          void scoped.frame.resize(h).catch(() => {});
+        };
+
+        applyFullscreenAttr(scoped.frame.fullscreen);
+        scoped.on('frame/fullscreen', (fs) => {
+          applyFullscreenAttr(fs);
+          if (!fs) {
+            // Re-measure natural content height once fullscreen flex layout reverts
+            requestAnimationFrame(() => send());
+          }
+        });
 
         scoped.effect(() => {
           send();
           let ro: ResizeObserver | null = null;
+          let mo: MutationObserver | null = null;
+          let rafId = 0;
+          const scheduleSend = () => {
+            if (rafId) return;
+            rafId = requestAnimationFrame(() => {
+              rafId = 0;
+              send();
+            });
+          };
           if (typeof ResizeObserver !== 'undefined' && typeof document !== 'undefined' && document.body) {
-            ro = new ResizeObserver(send);
+            ro = new ResizeObserver(scheduleSend);
             ro.observe(document.body);
           }
-          const onResize = () => send();
+          if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body) {
+            mo = new MutationObserver(scheduleSend);
+            mo.observe(document.body, { childList: true, subtree: true, attributes: false });
+          }
+          const onResize = () => scheduleSend();
           const onLoad = () => send();
           window.addEventListener('resize', onResize);
           window.addEventListener('load', onLoad);
+          if (typeof document !== 'undefined' && document.fonts?.ready) {
+            void document.fonts.ready.then(() => send()).catch(() => {});
+          }
           return () => {
+            disposed = true;
+            if (rafId) cancelAnimationFrame(rafId);
             ro?.disconnect();
+            mo?.disconnect();
             window.removeEventListener('resize', onResize);
             window.removeEventListener('load', onLoad);
           };
@@ -331,6 +404,26 @@ export async function connectGuest(options: ConnectGuestOptions = {}): Promise<G
     }
   }
 
+  let initialFullscreen = false;
+  if (handshake.grantedCaps.includes('frame') && typeof remoteFrame.getFullscreen === 'function') {
+    let fsTimer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      initialFullscreen = await Promise.race([
+        remoteFrame.getFullscreen(),
+        new Promise<boolean>((_, reject) => {
+          fsTimer = setTimeout(
+            () => reject(new Error('[docloop:guest] Timed out reading initial fullscreen')),
+            Math.min(timeoutMs, 1000),
+          );
+        }),
+      ]);
+    } catch {
+      initialFullscreen = false;
+    } finally {
+      if (fsTimer !== null) clearTimeout(fsTimer);
+    }
+  }
+
   const runtimeFiber: Fiber = await ctx.plugin((guestCtx: Context) => {
     if (handshake.grantedCaps.includes('theme')) {
       guestCtx.plugin(GuestThemeService, {
@@ -341,6 +434,7 @@ export async function connectGuest(options: ConnectGuestOptions = {}): Promise<G
     if (handshake.grantedCaps.includes('frame')) {
       guestCtx.plugin(GuestFrameService, {
         remote: remoteFrame,
+        initialFullscreen,
       });
     }
     guestCtx.plugin(autoSyncPlugin, {
@@ -379,6 +473,79 @@ export async function connectGuest(options: ConnectGuestOptions = {}): Promise<G
         // ignore closed port
       }
     },
+  };
+}
+
+export interface FitCanvasResult {
+  width: number;
+  height: number;
+  dpr: number;
+}
+
+/**
+ * Syncs a `<canvas>` backing buffer to its current CSS layout box at up to `maxDpr`,
+ * returning logical CSS `{ width, height, dpr }` for crisp drawing in both inline and fullscreen modes.
+ */
+export function fitCanvas(canvas: HTMLCanvasElement, maxDpr = 2): FitCanvasResult {
+  const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, maxDpr);
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(1, rect.width);
+  const height = Math.max(1, rect.height);
+  const targetW = Math.max(1, Math.round(width * dpr));
+  const targetH = Math.max(1, Math.round(height * dpr));
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  return { width, height, dpr };
+}
+
+export interface GuestThemePalette {
+  dark: boolean;
+  paper: string;
+  surface: string;
+  ink: string;
+  inkSoft: string;
+  border: string;
+  borderStrong: string;
+  accent: string;
+  danger: string;
+  success: string;
+}
+
+/**
+ * Reads active `--dl-*` CSS tokens for Canvas / WebGL / SVG embeds so they track light/dark switches automatically.
+ */
+export function readThemePalette(): GuestThemePalette {
+  const dark =
+    typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark';
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') {
+    return {
+      dark,
+      paper: dark ? '#1f2328' : '#fcfbf7',
+      surface: dark ? '#252b31' : '#ffffff',
+      ink: dark ? '#eef2f6' : '#1f2937',
+      inkSoft: dark ? '#9ca3af' : '#4b5563',
+      border: dark ? 'rgba(255,255,255,0.16)' : 'rgba(31,41,55,0.2)',
+      borderStrong: dark ? '#9ca3af' : '#1f2937',
+      accent: '#2563eb',
+      danger: '#dc2626',
+      success: '#16a34a',
+    };
+  }
+  const cs = getComputedStyle(document.documentElement);
+  const get = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
+  return {
+    dark,
+    paper: get('--dl-paper', dark ? '#1f2328' : '#fcfbf7'),
+    surface: get('--dl-surface', dark ? '#252b31' : '#ffffff'),
+    ink: get('--dl-ink', dark ? '#eef2f6' : '#1f2937'),
+    inkSoft: get('--dl-ink-soft', dark ? '#9ca3af' : '#4b5563'),
+    border: get('--dl-border', dark ? 'rgba(255,255,255,0.16)' : 'rgba(31,41,55,0.2)'),
+    borderStrong: get('--dl-border-strong', dark ? '#9ca3af' : '#1f2937'),
+    accent: get('--dl-accent', '#2563eb'),
+    danger: get('--dl-danger', '#dc2626'),
+    success: get('--dl-success', '#16a34a'),
   };
 }
 

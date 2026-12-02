@@ -101,6 +101,8 @@ export interface HostThemeApi {
 
 export interface HostFrameApi {
   resize(height: number): void;
+  getFullscreen(): boolean;
+  subscribeFullscreen(cb: (fullscreen: boolean) => void): () => void;
 }
 
 export interface HostSandboxApi {

@@ -22,17 +22,27 @@ export const embedPlugin: Plugin<void> = {
 
         const minHeight = Number(embedEl.dataset.height || 0);
         let lastMeasuredHeight = minHeight;
+        const fullscreenListeners = new Set<(fs: boolean) => void>();
+        const isEmbedFullscreen = () => document.fullscreenElement === embedEl;
+
         const detachSandbox = ctx.sandbox.attachEmbed(iframe, {
           src: embedEl.dataset.src,
           capsAttr: embedEl.getAttribute('data-caps'),
           onResize(rawHeight: number) {
-            if (document.fullscreenElement === embedEl) return;
+            if (isEmbedFullscreen()) return;
             const targetH = Math.min(2400, Math.max(minHeight, Math.ceil(rawHeight)));
             lastMeasuredHeight = targetH;
             if (iframe.height !== String(targetH)) {
               iframe.style.height = `${targetH}px`;
               iframe.height = String(targetH);
             }
+          },
+          getFullscreen: isEmbedFullscreen,
+          subscribeFullscreen(cb) {
+            fullscreenListeners.add(cb);
+            return () => {
+              fullscreenListeners.delete(cb);
+            };
           },
         });
 
@@ -56,7 +66,7 @@ export const embedPlugin: Plugin<void> = {
         }
 
         const syncFullscreen = () => {
-          const isFs = document.fullscreenElement === embedEl;
+          const isFs = isEmbedFullscreen();
           if (expandBtn) {
             expandBtn.textContent = isFs
               ? ctx.page.labels.exitFullscreenEmbed
@@ -67,11 +77,15 @@ export const embedPlugin: Plugin<void> = {
             iframe.style.height = `${lastMeasuredHeight}px`;
             iframe.height = String(lastMeasuredHeight);
           }
+          for (const cb of Array.from(fullscreenListeners)) {
+            cb(isFs);
+          }
         };
         document.addEventListener('fullscreenchange', syncFullscreen);
 
         return () => {
           document.removeEventListener('fullscreenchange', syncFullscreen);
+          fullscreenListeners.clear();
           detachSandbox();
           expandBtn?.remove();
           if (openLink) openLink.hidden = false;
